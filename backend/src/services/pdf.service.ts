@@ -59,7 +59,8 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
       // Generate QR Code Buffer
       let qrCodeBuffer: Buffer | null = null;
       try {
-          const verifyUrl = `http://192.168.1.166:3001/verify-report/${reportData.requestId}`; 
+          const baseVerifyUrl = process.env.PUBLIC_URL || 'https://mobilexpertiz.vercel.app';
+          const verifyUrl = `${baseVerifyUrl}/verify-report/${reportData.requestId}`;
           qrCodeBuffer = await QRCode.toBuffer(verifyUrl, {
               margin: 1,
               width: 80,
@@ -112,11 +113,11 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
       doc.fontSize(11).font('Roboto-Bold').text('Ekspertiz Sorumlusu:', 50, doc.y, { align: 'left', underline: true });
       doc.moveDown(0.3);
       doc.fontSize(10).font('Roboto-Bold').text('Uzman:', 50, doc.y, { continued: true });
-      doc.font('Roboto').text(` ${expert.name || 'Bilinmiyor'}`);
+      doc.font('Roboto').text(` ${expert.name || 'Bilinmiyor'}${expert.companyName ? ` (${expert.companyName})` : ''}`);
       doc.fontSize(10).font('Roboto-Bold').text('Uzman Tel:', 50, doc.y, { continued: true });
       doc.font('Roboto').text(` ${expert.phone || 'Bilinmiyor'}`);
       doc.fontSize(10).font('Roboto-Bold').text('Rapor Tarihi:', 50, doc.y, { continued: true });
-      doc.font('Roboto').text(` ${new Date(reportData.createdAt).toLocaleDateString('tr-TR')}`);
+      doc.font('Roboto').text(` ${reportData.createdAt ? new Date(reportData.createdAt).toLocaleDateString('tr-TR') : '-'}`);
       
       doc.moveDown();
       doc.strokeColor('#e2e8f0').lineWidth(1).moveTo(50, doc.y).lineTo(560, doc.y).stroke();
@@ -189,10 +190,12 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
                                   let imgData: Buffer | string;
                                   if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
                                       const imgRes = await fetch(imageUrl);
+                                      if (!imgRes.ok) throw new Error(`Image fetch failed: ${imgRes.status}`);
                                       const arrayBuf = await imgRes.arrayBuffer();
                                       imgData = Buffer.from(arrayBuf);
                                   } else {
                                       imgData = path.resolve(__dirname, '../../', imageUrl.replace(/^\//, ''));
+                                      if (!fs.existsSync(imgData)) throw new Error('Local image not found');
                                   }
                                   doc.image(imgData, x, currentRowY + 45, { width: imgWidth, height: imgHeight });
                               } catch (e) {
@@ -209,8 +212,50 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
           }
       }
 
-      doc.moveDown(3);
-      doc.fontSize(9).fillColor('#94a3b8').font('Roboto').text(`Bu rapor ${expert.name || 'Uzman'} tarafından dijital ortamda mühürlenerek üretilmiştir.`, 50, doc.y, { align: 'left' });
+      // GENERAL ATTACHMENTS / DOCUMENT URLS
+      if (reportData.documentUrls) {
+          const links = String(reportData.documentUrls)
+              .split(',')
+              .map((s: string) => s.trim())
+              .filter(Boolean);
+
+          if (links.length > 0) {
+              if (doc.y > 680) doc.addPage();
+              doc.moveDown(1);
+              doc.fontSize(13).font('Roboto-Bold').fillColor('black').text('Genel Görseller ve Ek Belgeler:', 50, doc.y, { align: 'left' });
+              doc.moveDown(0.5);
+
+              for (const link of links) {
+                  const isImage = /\.(jpe?g|png|webp)(\?.*)?$/i.test(link) || link.includes('res.cloudinary.com');
+                  if (isImage) {
+                      try {
+                          let imgData: Buffer | string;
+                          if (link.startsWith('http://') || link.startsWith('https://')) {
+                              const imgRes = await fetch(link);
+                              if (!imgRes.ok) throw new Error(`Image fetch failed: ${imgRes.status}`);
+                              const arrayBuf = await imgRes.arrayBuffer();
+                              imgData = Buffer.from(arrayBuf);
+                          } else {
+                              imgData = path.resolve(__dirname, '../../', link.replace(/^\//, ''));
+                              if (!fs.existsSync(imgData)) throw new Error('Local image not found');
+                          }
+                          if (doc.y > 540) doc.addPage();
+                          doc.image(imgData, 50, doc.y, { fit: [240, 160] });
+                          doc.y += 170;
+                      } catch {
+                          doc.fontSize(9).fillColor('#0284c7').font('Roboto').text(link, 50, doc.y, { link });
+                          doc.moveDown(0.4);
+                      }
+                  } else {
+                      doc.fontSize(9).fillColor('#0284c7').font('Roboto').text(link, 50, doc.y, { link });
+                      doc.moveDown(0.4);
+                  }
+              }
+          }
+      }
+
+      doc.moveDown(2);
+      doc.fontSize(9).fillColor('#94a3b8').font('Roboto').text(`Bu rapor ${expert.companyName || expert.name || 'Uzman'} tarafından dijital ortamda mühürlenerek üretilmiştir.`, 50, doc.y, { align: 'left' });
   
       doc.end();
     });

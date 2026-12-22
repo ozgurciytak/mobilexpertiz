@@ -13,6 +13,6 @@ router.post('/push-token', authenticate, savePushToken);
 // Admin routes
 router.get('/', authenticate, authorizeRole(['ADMIN']), getAllUsers);
 router.put('/:id/approve', authenticate, authorizeRole(['ADMIN']), approveExpert);
-router.put('/:id/subscription', authenticate, authorizeRole(['ADMIN', 'EXPERT']), updateSubscription);
+router.put('/:id/subscription', authenticate, authorizeRole(['ADMIN']), updateSubscription);
 
 export default router;

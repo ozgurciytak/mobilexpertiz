@@ -97,7 +97,7 @@ const UserDetailScreen = ({ route, navigation }) => {
         payload.password = password;
       }
       
-      const response = await apiClient.put(`/admin/users/${userId}`, payload);
+      const response = await apiClient.put(`/admin/users/${userId}/edit`, payload);
       setUser(response.data.user);
       setIsEditing(false);
       setPassword('');

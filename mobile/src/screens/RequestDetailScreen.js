@@ -313,14 +313,25 @@ const RequestDetailScreen = ({ route, navigation }) => {
               <View style={{ marginTop: 12 }}>
                 <TouchableOpacity 
                   style={styles.prepareReportButton}
-                  onPress={() => navigation.navigate('ReportCreate', { requestId: request.id, requestTitle: request.title })}
+                  onPress={() => navigation.navigate('ReportCreate', {
+                    requestId: request.id,
+                    requestTitle: request.title,
+                    plate: request.plate,
+                    chassisNumber: request.chassisNumber,
+                  })}
                 >
                   <Text style={styles.prepareReportButtonText}>📝 Ekspertiz Raporunu Hazırla</Text>
                 </TouchableOpacity>
                 
                 <TouchableOpacity 
                   style={[styles.redirectButton, { marginTop: 10 }]}
-                  onPress={() => navigation.navigate('ReportCreate', { requestId: request.id, requestTitle: request.title })}
+                  onPress={() => navigation.navigate('ReportCreate', {
+                    requestId: request.id,
+                    requestTitle: request.title,
+                    plate: request.plate,
+                    chassisNumber: request.chassisNumber,
+                    initialRedirect: true,
+                  })}
                 >
                   <Text style={styles.redirectButtonText}>🔄 Kurumsal/Dış Ekspertize Yönlendir</Text>
                 </TouchableOpacity>

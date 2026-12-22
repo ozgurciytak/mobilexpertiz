@@ -25,7 +25,7 @@ const ReportCreateScreen = ({ route, navigation }) => {
 
   // New state for vehicle parts
   const [vehicleParts, setVehicleParts] = useState({});
-  const [isRedirecting, setIsRedirecting] = useState(false);
+  const [isRedirecting, setIsRedirecting] = useState(Boolean(route.params?.initialRedirect));
   const [redirectedTo, setRedirectedTo] = useState('');
   const [redirectReason, setRedirectReason] = useState('');
 
@@ -105,17 +105,18 @@ const ReportCreateScreen = ({ route, navigation }) => {
   };
 
   const uploadAllImages = async () => {
-    const urlsMap = { general: [], parts: {} };
+    const urlsMap = { general: [], parts: {}, failedCount: 0 };
     
     // 1. Upload General Images
     if (images.length > 0) {
       const formData = new FormData();
       images.forEach((img, index) => {
-        const fileType = img.uri.split('.').pop();
+        const fileType = (img.uri.split('.').pop() || 'jpg').toLowerCase();
+        const mimeType = fileType === 'jpg' ? 'jpeg' : fileType;
         formData.append('images', {
           uri: Platform.OS === 'ios' ? img.uri.replace('file://', '') : img.uri,
           name: `general_${index}.${fileType}`,
-          type: `image/${fileType}`,
+          type: `image/${mimeType}`,
         });
       });
       
@@ -123,8 +124,11 @@ const ReportCreateScreen = ({ route, navigation }) => {
         const response = await apiClient.post('/upload', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
-        urlsMap.general = response.data.urls;
-      } catch (e) { console.error('General upload error', e); }
+        urlsMap.general = response.data.urls || [];
+      } catch (e) {
+        console.error('General upload error', e);
+        urlsMap.failedCount += images.length;
+      }
     }
 
     // 2. Upload Part Specific Images
@@ -132,19 +136,23 @@ const ReportCreateScreen = ({ route, navigation }) => {
       const partData = vehicleParts[part];
       if (partData.image) {
         const formData = new FormData();
-        const fileType = partData.image.uri.split('.').pop();
+        const fileType = (partData.image.uri.split('.').pop() || 'jpg').toLowerCase();
+        const mimeType = fileType === 'jpg' ? 'jpeg' : fileType;
         formData.append('images', {
           uri: Platform.OS === 'ios' ? partData.image.uri.replace('file://', '') : partData.image.uri,
           name: `part_${part.replace(/\s/g, '_')}.${fileType}`,
-          type: `image/${fileType}`,
+          type: `image/${mimeType}`,
         });
 
         try {
           const response = await apiClient.post('/upload', formData, {
             headers: { 'Content-Type': 'multipart/form-data' },
           });
-          urlsMap.parts[part] = response.data.urls[0];
-        } catch (e) { console.error(`Part upload error: ${part}`, e); }
+          urlsMap.parts[part] = response.data.urls?.[0] || null;
+        } catch (e) {
+          console.error(`Part upload error: ${part}`, e);
+          urlsMap.failedCount += 1;
+        }
       }
     }
 
@@ -164,7 +172,15 @@ const ReportCreateScreen = ({ route, navigation }) => {
 
     setSubmitting(true);
     try {
-      const { general: uploadedGeneralUrls, parts: uploadedPartUrls } = await uploadAllImages();
+      const { general: uploadedGeneralUrls, parts: uploadedPartUrls, failedCount } = await uploadAllImages();
+      if (failedCount > 0) {
+        Alert.alert(
+          'Görsel Yükleme Uyarısı',
+          `${failedCount} adet fotoğraf yüklenemedi. Rapor fotoğrafsız gönderilmesin diye işlem durduruldu. Lütfen bağlantınızı kontrol edip tekrar deneyin.`
+        );
+        setSubmitting(false);
+        return;
+      }
       
       const allLinks = [];
       if (documentUrl) allLinks.push(documentUrl);

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { RequestStatus } from '@prisma/client';
+import { createRequestDetailPDFBuffer } from '../services/pdf.service';
 
 export const createRequest = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -300,6 +301,45 @@ export const redirectRequest = async (req: Request, res: Response): Promise<void
         });
     } catch (error) {
         console.error('redirectRequest error', error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+};
+
+export const getRequestDetailPDF = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = req.user?.userId;
+        const role = req.user?.role;
+        const requestId = Number(req.params.id);
+
+        if (isNaN(requestId)) {
+            res.status(400).json({ error: 'Invalid request ID' });
+            return;
+        }
+
+        const request = await prisma.expertiseRequest.findUnique({
+            where: { id: requestId },
+            include: {
+                user: { select: { name: true, phone: true, email: true } },
+                selectedExpert: { select: { name: true, phone: true, companyName: true } }
+            }
+        });
+
+        if (!request) {
+            res.status(404).json({ error: 'Request not found' });
+            return;
+        }
+
+        if (role !== 'ADMIN' && request.userId !== userId && request.selectedExpertId !== userId) {
+            res.status(403).json({ error: 'Access denied' });
+            return;
+        }
+
+        const buffer = await createRequestDetailPDFBuffer(request);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename=request_${requestId}.pdf`);
+        res.send(buffer);
+    } catch (error) {
+        console.error('getRequestDetailPDF error', error);
         res.status(500).json({ error: 'Internal server error' });
     }
 };

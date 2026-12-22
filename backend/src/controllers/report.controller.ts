@@ -96,13 +96,30 @@ export const getReport = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = req.user?.userId;
         const role = req.user?.role;
-        const { requestId } = req.params;
+        const requestIdNum = Number(req.params.requestId);
+
+        if (isNaN(requestIdNum)) {
+            res.status(400).json({ error: 'Invalid requestId' });
+            return;
+        }
 
         const report = await prisma.report.findUnique({
-            where: { requestId: Number(requestId) },
+            where: { requestId: requestIdNum },
             include: {
-                expert: { select: { id: true, name: true, phone: true } },
-                request: { select: { userId: true, title: true } }
+                expert: { select: { id: true, name: true, phone: true, companyName: true } },
+                request: {
+                    select: {
+                        userId: true,
+                        title: true,
+                        plate: true,
+                        chassisNumber: true,
+                        location: true,
+                        status: true,
+                        isRedirected: true,
+                        redirectedTo: true,
+                        redirectReason: true
+                    }
+                }
             }
         });
 
@@ -129,11 +146,17 @@ export const getReportPDF = async (req: Request, res: Response): Promise<void> =
         const userId = req.user?.userId;
         const role = req.user?.role;
         const { requestId } = req.params;
+        const requestIdNum = Number(requestId);
+
+        if (isNaN(requestIdNum)) {
+            res.status(400).json({ error: 'Invalid requestId' });
+            return;
+        }
 
         const report = await prisma.report.findUnique({
-            where: { requestId: Number(requestId) },
+            where: { requestId: requestIdNum },
             include: {
-                expert: { select: { name: true, phone: true } },
+                expert: { select: { name: true, phone: true, companyName: true } },
                 request: { 
                   include: { 
                     user: { select: { name: true, phone: true } }
