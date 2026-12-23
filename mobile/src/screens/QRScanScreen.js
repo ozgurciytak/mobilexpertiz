@@ -27,13 +27,12 @@ const QRScanScreen = ({ navigation }) => {
     setScanned(true);
     
     try {
-        // Parse verification link: http://.../verify-report/123
-        if (data.includes('verify-report')) {
-            const parts = data.split('/');
-            const reportId = parts[parts.length - 1];
-            
-            // Navigate to report view
-            navigation.navigate('ReportView', { requestId: reportId, isVerification: true });
+        // Parse verification link: https://.../verify-report/123
+        const match = typeof data === 'string' ? data.match(/verify-report\/(\d+)/) : null;
+        if (match) {
+            const reportId = match[1];
+            // Kamuya açık doğrulama ekranına git (müşteri kişisel bilgileri içermez)
+            navigation.navigate('VerifyReport', { requestId: reportId });
         } else {
             Alert.alert('Geçersiz QR', 'Bu QR kodu bir Mobil Expertiz raporuna ait görünmüyor.', [
                 { text: 'Tamam', onPress: () => setScanned(false) }

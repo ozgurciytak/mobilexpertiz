@@ -68,7 +68,7 @@ const AvailableRequestsScreen = ({ navigation }) => {
           {new Date(item.createdAt).toLocaleDateString('tr-TR')}
         </Text>
         <Text style={styles.quoteCount}>
-          {item.quotes?.length || 0} Teklif
+          {item.quoteCount ?? 0} Teklif
         </Text>
       </View>
     </TouchableOpacity>

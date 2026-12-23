@@ -1,67 +1,76 @@
-import React, { useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  FlatList, 
-  TouchableOpacity, 
-  SafeAreaView 
+import React, { useState, useCallback } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  FlatList,
+  TouchableOpacity,
+  SafeAreaView,
+  ActivityIndicator,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { getStoredNotifications, markAllNotificationsRead } from '../services/notificationService';
+
+const formatTimeAgo = (isoDate) => {
+  const date = new Date(isoDate);
+  if (isNaN(date.getTime())) return '';
+  const diffMs = Date.now() - date.getTime();
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return 'Az önce';
+  if (minutes < 60) return `${minutes} dk önce`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} saat önce`;
+  const days = Math.floor(hours / 24);
+  return `${days} gün önce`;
+};
 
 const NotificationsScreen = ({ navigation }) => {
-  // Simüle edilmiş bildirim verileri
-  const [notifications] = useState([
-    {
-      id: '1',
-      title: 'Yeni Teklif!',
-      message: 'Aracınız için Ahmet Uzman tarafından yeni bir teklif verildi.',
-      time: '10 dk önce',
-      type: 'QUOTE',
-      unread: true,
-    },
-    {
-      id: '2',
-      title: 'Uzman Atandı',
-      message: 'Ekspertiz talebiniz Mehmet Uzman tarafından kabul edildi.',
-      time: '1 saat önce',
-      type: 'ASSIGNED',
-      unread: false,
-    },
-    {
-      id: '3',
-      title: 'Rapor Hazır',
-      message: 'Toyota Corolla ekspertiz raporunuz hazır. İnceleyebilirsiniz.',
-      time: '3 saat önce',
-      type: 'REPORT',
-      unread: false,
-    },
-    {
-      id: '4',
-      title: 'Hoş Geldiniz',
-      message: 'Mobil Expertiz ailesine hoş geldiniz! İlk talebinizi hemen oluşturun.',
-      time: '1 gün önce',
-      type: 'INFO',
-      unread: false,
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true);
+    const stored = await getStoredNotifications();
+    setNotifications(stored);
+    setLoading(false);
+    // Ekran açıldığında tüm bildirimleri okundu işaretle
+    const updated = await markAllNotificationsRead();
+    setNotifications(updated);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadNotifications();
+    }, [loadNotifications])
+  );
+
+  const handlePress = (item) => {
+    const requestId = item?.data?.requestId;
+    if (requestId) {
+      navigation.navigate('RequestDetail', { requestId });
     }
-  ]);
+  };
 
   const renderItem = ({ item }) => (
-    <TouchableOpacity style={[styles.notificationCard, item.unread && styles.unreadCard]}>
+    <TouchableOpacity
+      style={[styles.notificationCard, !item.read && styles.unreadCard]}
+      onPress={() => handlePress(item)}
+      activeOpacity={0.8}
+    >
       <View style={styles.iconContainer}>
-        <Text style={styles.typeIcon}>
-          {item.type === 'QUOTE' ? '💰' : 
-           item.type === 'REPORT' ? '📄' : 
-           item.type === 'ASSIGNED' ? '🤝' : '🔔'}
-        </Text>
+        <Text style={styles.typeIcon}>🔔</Text>
       </View>
       <View style={styles.textContainer}>
         <View style={styles.row}>
           <Text style={styles.notifTitle}>{item.title}</Text>
-          <Text style={styles.timeText}>{item.time}</Text>
+          <Text style={styles.timeText}>{formatTimeAgo(item.receivedAt)}</Text>
         </View>
-        <Text style={styles.messageText}>{item.message}</Text>
+        <Text style={styles.messageText}>{item.body}</Text>
+        {item?.data?.requestId ? (
+          <Text style={styles.detailHint}>Detayı görüntülemek için dokunun →</Text>
+        ) : null}
       </View>
-      {item.unread && <View style={styles.unreadDot} />}
+      {!item.read && <View style={styles.unreadDot} />}
     </TouchableOpacity>
   );
 
@@ -74,15 +83,19 @@ const NotificationsScreen = ({ navigation }) => {
         <Text style={styles.title}>Bildirimler</Text>
       </View>
 
-      <FlatList
-        data={notifications}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        contentContainerStyle={styles.listContent}
-        ListEmptyComponent={
-          <Text style={styles.emptyText}>Henüz bildiriminiz yok.</Text>
-        }
-      />
+      {loading ? (
+        <ActivityIndicator size="large" color="#38bdf8" style={{ marginTop: 40 }} />
+      ) : (
+        <FlatList
+          data={notifications}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderItem}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>Henüz bildiriminiz yok.</Text>
+          }
+        />
+      )}
     </SafeAreaView>
   );
 };
@@ -149,6 +162,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
     color: '#fff',
+    flex: 1,
+    marginRight: 8,
   },
   timeText: {
     fontSize: 12,
@@ -158,6 +173,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#94a3b8',
     lineHeight: 20,
+  },
+  detailHint: {
+    fontSize: 12,
+    color: '#38bdf8',
+    marginTop: 6,
   },
   unreadDot: {
     width: 8,

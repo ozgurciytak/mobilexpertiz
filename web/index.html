@@ -3,27 +3,47 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mobil Ekspertiz | Araç İncelemede Yeni Nesil Deneyim</title>
-    <meta name="description" content="İkinci el araç alım satımında güvenilir, hızlı ve dijital oto ekspertiz deneyimi. Mobil Ekspertiz uygulamasını keşfedin.">
+    <title>Mobil Ekspertiz | Kurumsal Dijital Oto Ekspertiz Platformu</title>
+    <meta name="description" content="İkinci el araç alım satımında sertifikalı uzmanlarla yerinde inceleme, şube yönlendirme ve QR doğrulamalı dijital ekspertiz raporu.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
-    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+    <link rel="icon" type="image/png" href="assets/logo.png">
 </head>
 <body>
 
-    <!-- Navigation -->
-    <nav class="navbar">
-        <div class="container nav-container">
-            <div class="logo">
-                <span class="logo-icon">M</span>
-                Mobil<span class="highlight">Ekspertiz</span>
+    <!-- Top Utility Bar -->
+    <div class="utility-bar">
+        <div class="container utility-inner">
+            <span>Dudullu OSB, Ümraniye / İstanbul</span>
+            <div class="utility-links">
+                <a href="tel:+905342956144">0534 295 61 44</a>
+                <span class="sep">|</span>
+                <a href="mailto:info@mobilexpertiz.com.tr">info@mobilexpertiz.com.tr</a>
             </div>
-            <div class="nav-links">
+        </div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="navbar" id="navbar">
+        <div class="container nav-container">
+            <a href="#" class="logo">
+                <img src="assets/logo.png" alt="Mobil Ekspertiz Logo" class="logo-img">
+                <span class="logo-text">Mobil <strong>Ekspertiz</strong></span>
+            </a>
+
+            <button class="menu-toggle" id="menuToggle" aria-label="Menüyü aç/kapat" aria-expanded="false">
+                <span></span>
+                <span></span>
+                <span></span>
+            </button>
+
+            <div class="nav-links" id="navLinks">
                 <a href="#nasil-calisir">Nasıl Çalışır?</a>
-                <a href="#ozellikler">Özellikler</a>
-                <a href="#iletisim" class="btn btn-outline">İletişim</a>
+                <a href="#ozellikler">Hizmetler</a>
+                <a href="#kurumsal">Kurumsal Ortaklık</a>
+                <a href="#iletisim" class="btn btn-primary btn-sm">İletişim</a>
             </div>
         </div>
     </nav>
@@ -32,127 +52,255 @@
     <header class="hero">
         <div class="container hero-container">
             <div class="hero-content">
-                <div class="badge">🚀 Çok Yakında Mağazalarda!</div>
-                <h1>Oto Ekspertiz Sürecini <span class="highlight-text">Cebinize</span> Taşıyoruz</h1>
-                <p>İkinci el araç alım satımlarında saatlerce sıra beklemeye, kağıt raporlarla uğraşmaya son. Mobil Ekspertiz ile güvenilir firmalardan randevu alın, uzmanlar aracınızı incelesin, detaylı rapor anında telefonunuza gelsin.</p>
-                
-                <div class="store-buttons">
-                    <a href="#" class="store-btn google-play">
-                        <div class="icon">G</div>
-                        <div class="text">
-                            <span class="small">Google Play'den</span>
-                            <span class="large">ÇOK YAKINDA</span>
-                        </div>
-                    </a>
-                    <a href="#" class="store-btn app-store">
-                        <div class="icon">A</div>
-                        <div class="text">
-                            <span class="small">App Store'dan</span>
-                            <span class="large">ÇOK YAKINDA</span>
-                        </div>
-                    </a>
+                <p class="kicker">Kurumsal Oto Ekspertiz Platformu</p>
+                <h1>Araç alım-satımında güvenilir, yerinde ve belgeli ekspertiz.</h1>
+                <p class="hero-desc">
+                    Mobil Ekspertiz; araç alıcılarını onaylı ekspertiz merkezleriyle bir araya getirir. Aracınız bulunduğu konumda incelenir, detaylı kontroller gerekirse yetkili şubeye yönlendirilir ve QR kod ile doğrulanabilen PDF raporunuz anında teslim edilir.
+                </p>
+
+                <div class="hero-actions">
+                    <a href="#kurumsal" class="btn btn-primary">Kurumsal İş Ortağı Olun</a>
+                    <a href="#nasil-calisir" class="btn btn-secondary">Nasıl Çalışır?</a>
+                </div>
+
+                <div class="hero-metrics">
+                    <div class="metric">
+                        <strong>Yerinde İnceleme</strong>
+                        <span>Konumda ön ekspertiz</span>
+                    </div>
+                    <div class="metric">
+                        <strong>QR Doğrulama</strong>
+                        <span>Mühürlü dijital PDF rapor</span>
+                    </div>
+                    <div class="metric">
+                        <strong>%0 Komisyon</strong>
+                        <span>Şeffaf abonelik modeli</span>
+                    </div>
                 </div>
             </div>
-            <div class="hero-image">
-                <div class="image-glow"></div>
-                <div class="device-mockup">
-                    <img src="assets/gorsel.jpeg" alt="Mobil Ekspertiz Uygulama Arayüzü">
+
+            <div class="hero-visual">
+                <div class="phone-frame">
+                    <img src="assets/gorsel.jpeg" alt="Mobil Ekspertiz Mobil Uygulama Ekranı">
                 </div>
             </div>
         </div>
     </header>
 
-    <!-- Features Section -->
-    <section id="ozellikler" class="features">
+    <!-- How It Works Section -->
+    <section id="nasil-calisir" class="section section-muted">
         <div class="container">
-            <h2 class="section-title">Neden Mobil Ekspertiz?</h2>
-            <p class="section-subtitle">Araç alım sürecinizi hızlandıran ve güvence altına alan dijital çözümler.</p>
-            
-            <div class="features-grid">
-                <div class="feature-card">
-                    <div class="feature-icon">📅</div>
-                    <h3>Hızlı Randevu</h3>
-                    <p>Size en yakın ve en yüksek puanlı ekspertiz merkezlerinden saniyeler içinde randevu alın.</p>
+            <div class="section-header">
+                <p class="kicker">Süreç</p>
+                <h2>4 adımda ekspertiz akışı</h2>
+                <p>Talep oluşturulmasından rapor teslimine kadar tüm süreç tek platform üzerinden kayıt altında yürütülür.</p>
+            </div>
+
+            <div class="steps-grid">
+                <div class="step-item reveal">
+                    <span class="step-number">01</span>
+                    <h3>Talep Oluşturma</h3>
+                    <p>Plaka, şase numarası (VIN), konum ve araç bilgileri girilerek talep açılır.</p>
                 </div>
-                <div class="feature-card">
-                    <div class="feature-icon">📱</div>
-                    <h3>Dijital Raporlar</h3>
-                    <p>Aracın tüm kaporta, boya, motor ve mekanik durumunu interaktif bir arayüzle telefonunuzdan inceleyin.</p>
+                <div class="step-item reveal">
+                    <span class="step-number">02</span>
+                    <h3>Teklif ve Eşleşme</h3>
+                    <p>Bölgedeki onaylı firmalar fiyat ve süre teklifini iletir, kullanıcı uygun teklifi onaylar.</p>
                 </div>
-                <div class="feature-card">
-                    <div class="feature-icon">📍</div>
-                    <h3>Yerinde Hizmet</h3>
-                    <p>Vaktiniz yoksa uzmanlarımız aracın bulunduğu konuma gelerek mobil ekspertiz hizmeti sunsun.</p>
+                <div class="step-item reveal">
+                    <span class="step-number">03</span>
+                    <h3>İnceleme veya Yönlendirme</h3>
+                    <p>Uzman aracı yerinde kontrol eder; lift veya dyno gerektiren durumlarda şubeye yönlendirir.</p>
                 </div>
-                <div class="feature-card">
-                    <div class="feature-icon">🛡️</div>
-                    <h3>Güvenilir Uzmanlar</h3>
-                    <p>Sadece sertifikalı ve onaylanmış oto ekspertiz firmaları sistemimizde yer alır. Sürprizlere yer yok.</p>
+                <div class="step-item reveal">
+                    <span class="step-number">04</span>
+                    <h3>Rapor Teslimi</h3>
+                    <p>Parça bazlı fotoğraflı ve QR kodlu PDF rapor uygulama üzerinden anında paylaşılır.</p>
                 </div>
             </div>
         </div>
     </section>
 
+    <!-- Features Section -->
+    <section id="ozellikler" class="section">
+        <div class="container">
+            <div class="section-header">
+                <p class="kicker">Platform Özellikleri</p>
+                <h2>Alıcılar ve firmalar için kurumsal altyapı</h2>
+                <p>Sahadaki operasyonu sadeleştiren, şeffaflık ve veri güvenliğini esas alan temel modüller.</p>
+            </div>
 
+            <div class="features-grid">
+                <div class="feature-item reveal">
+                    <div class="icon-box" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                    </div>
+                    <h3>Yerinde Hizmet</h3>
+                    <p>Şehir dışından araç alan veya şubeye gidemeyen müşterilere bulundukları konumda inceleme imkanı.</p>
+                </div>
+
+                <div class="feature-item reveal">
+                    <div class="icon-box" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                    </div>
+                    <h3>QR Doğrulamalı PDF Rapor</h3>
+                    <p>Kaporta, boya, değişen ve parça fotoğrafları bulutta saklanır; standart PDF formatında sunulur.</p>
+                </div>
+
+                <div class="feature-item reveal">
+                    <div class="icon-box" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                    </div>
+                    <h3>Şube Yönlendirme</h3>
+                    <p>Ön inceleme sonrası kapsamlı mekanik kontrol gereken araçlar anlaşmalı şubelere aktarılır.</p>
+                </div>
+
+                <div class="feature-item reveal">
+                    <div class="icon-box" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                    </div>
+                    <h3>Onaylı Firma Ağı</h3>
+                    <p>Yalnızca kimlik, vergi bilgisi ve yönetici onay sürecinden geçmiş yetkili firmalar işlem yapabilir.</p>
+                </div>
+
+                <div class="feature-item reveal">
+                    <div class="icon-box" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                    </div>
+                    <h3>Anlık Bildirimler</h3>
+                    <p>Yeni talep, teklif onayı ve rapor teslimi adımlarında ekipler ve müşteriler anında bilgilendirilir.</p>
+                </div>
+
+                <div class="feature-item reveal">
+                    <div class="icon-box" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    </div>
+                    <h3>Destek ve Kayıt Yönetimi</h3>
+                    <p>Uygulama içi destek talepleri ve geçmiş rapor kayıtları tek merkezden düzenli şekilde takip edilir.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Corporate / B2B Section -->
+    <section id="kurumsal" class="section corporate-section">
+        <div class="container">
+            <div class="corporate-grid reveal">
+                <div class="corporate-text">
+                    <p class="kicker kicker-light">Kurumsal İş Ortaklığı</p>
+                    <h2>Ekspertiz firmaları için komisyonsuz yeni müşteri kanalı.</h2>
+                    <p>
+                        Ekstra yazılım ve bakım yatırımı yapmadan bölgenizdeki aktif araç inceleme taleplerine doğrudan teklif verin. Saha ekiplerinizi daha verimli planlayın, detaylı kontrol gerektiren araçları şubelerinize yönlendirin.
+                    </p>
+                    <div class="corporate-actions">
+                        <a href="https://wa.me/905342956144?text=Merhaba%2C%20Mobil%20Ekspertiz%20kurumsal%20iş%20ortaklığı%20hakkında%20bilgi%20almak%20istiyorum." target="_blank" rel="noopener" class="btn btn-white">WhatsApp ile İletişime Geçin</a>
+                        <a href="mailto:info@mobilexpertiz.com.tr" class="btn btn-ghost-light">E-Posta Gönderin</a>
+                    </div>
+                </div>
+                <div class="corporate-list">
+                    <div class="corp-row">
+                        <span class="corp-label">Gelir Modeli</span>
+                        <strong>Sabit abonelik, %0 işlem komisyonu</strong>
+                    </div>
+                    <div class="corp-row">
+                        <span class="corp-label">Kurulum Süresi</span>
+                        <strong>Onay sonrası 24 saat içinde aktif kullanım</strong>
+                    </div>
+                    <div class="corp-row">
+                        <span class="corp-label">Veri Güvenliği</span>
+                        <strong>KVKK uyumlu, şifrelenmiş bulut altyapısı</strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Contact Section -->
+    <section id="iletisim" class="section section-muted">
+        <div class="container">
+            <div class="section-header">
+                <p class="kicker">İletişim</p>
+                <h2>Bizimle iletişime geçin</h2>
+                <p>Kurumsal iş ortaklığı, demo talebi ve diğer tüm sorularınız için aşağıdaki kanallardan ulaşabilirsiniz.</p>
+            </div>
+
+            <div class="contact-grid">
+                <a href="mailto:info@mobilexpertiz.com.tr" class="contact-item">
+                    <span class="contact-label">E-Posta</span>
+                    <strong>info@mobilexpertiz.com.tr</strong>
+                </a>
+                <a href="tel:+905342956144" class="contact-item">
+                    <span class="contact-label">Telefon / WhatsApp</span>
+                    <strong>0534 295 61 44</strong>
+                </a>
+                <div class="contact-item">
+                    <span class="contact-label">Adres</span>
+                    <strong>Dudullu OSB Des San. Sitesi 114. Sk. No: 17 Ümraniye / İstanbul</strong>
+                </div>
+            </div>
+        </div>
+    </section>
 
     <!-- Footer -->
-    <footer id="iletisim">
-        <div class="container footer-container">
-            <div class="copyright">
-                &copy; 2026 Mobil<span class="highlight">Ekspertiz</span>
+    <footer class="footer">
+        <div class="container footer-inner">
+            <div class="footer-brand">
+                <img src="assets/logo.png" alt="Mobil Ekspertiz" class="footer-logo">
+                <div>
+                    <strong>Mobil Ekspertiz</strong>
+                    <p>&copy; 2026 Tüm hakları saklıdır.</p>
+                </div>
             </div>
             <div class="footer-links">
-                <a href="#" onclick="openModal('privacyModal'); return false;">Gizlilik Politikası</a>
-                <a href="#" onclick="openModal('termsModal'); return false;">Kullanım Koşulları</a>
-                <a href="#" onclick="openModal('contactModal'); return false;">Bize Ulaşın</a>
+                <a href="privacy.html">Gizlilik Politikası</a>
+                <a href="terms.html">Kullanım Koşulları</a>
+                <a href="#iletisim">İletişim</a>
             </div>
         </div>
     </footer>
 
-    <script src="script.js"></script>
-
     <!-- Modals -->
-    <div id="privacyModal" class="modal">
+    <div id="privacyModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="privacyTitle">
         <div class="modal-content">
-            <span class="close-btn" onclick="closeModal('privacyModal')">&times;</span>
-            <h2>Gizlilik Politikası</h2>
+            <button class="close-btn" onclick="closeModal('privacyModal')" aria-label="Kapat">&times;</button>
+            <h2 id="privacyTitle">Gizlilik Politikası</h2>
             <div class="modal-body">
                 <p><strong>Mobil Ekspertiz</strong> olarak kişisel verilerinizin güvenliğine önem veriyoruz.</p>
-                <p>1. Toplanan Veriler: Ad, soyad, telefon ve e-posta bilgileriniz randevu oluşturmak amacıyla toplanmaktadır.</p>
+                <p>1. Toplanan Veriler: Ad, soyad, telefon ve e-posta bilgileriniz ekspertiz talebi ve teklif süreçlerini yürütmek amacıyla toplanmaktadır.</p>
                 <p>2. Veri Paylaşımı: Bilgileriniz yalnızca hizmet alacağınız yetkili ekspertiz firmalarıyla paylaşılır. Üçüncü şahıslara satılmaz.</p>
-                <p>3. Güvenlik: Tüm verileriniz şifrelenmiş sunucularımızda KVKK (Kişisel Verilerin Korunması Kanunu) standartlarına uygun olarak saklanmaktadır.</p>
-                <p>Uygulamamızı kullanarak bu şartları kabul etmiş sayılırsınız.</p>
+                <p>3. Güvenlik: Tüm verileriniz şifrelenmiş sunucularımızda KVKK standartlarına uygun olarak saklanmaktadır.</p>
             </div>
         </div>
     </div>
 
-    <div id="termsModal" class="modal">
+    <div id="termsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="termsTitle">
         <div class="modal-content">
-            <span class="close-btn" onclick="closeModal('termsModal')">&times;</span>
-            <h2>Kullanım Koşulları</h2>
+            <button class="close-btn" onclick="closeModal('termsModal')" aria-label="Kapat">&times;</button>
+            <h2 id="termsTitle">Kullanım Koşulları</h2>
             <div class="modal-body">
                 <p>Mobil Ekspertiz platformunu kullanmadan önce lütfen aşağıdaki şartları okuyunuz:</p>
                 <p>1. Hizmet Kapsamı: Mobil Ekspertiz, kullanıcıları ve bağımsız oto ekspertiz firmalarını buluşturan bir aracı platformdur.</p>
                 <p>2. Rapor Sorumluluğu: Ekspertiz raporlarının doğruluğu ve içeriği, işlemi gerçekleştiren ekspertiz firmasının yasal sorumluluğundadır.</p>
-                <p>3. Ücretlendirme: İşlem iptallerinde, hizmetin başlamasına 24 saatten az bir süre kala yapılan iptallerde belirli bir kesinti uygulanabilir.</p>
+                <p>3. Ücretlendirme: Kurumsal firmalar için abonelik koşulları şeffaf olarak paylaşılır; son kullanıcı ve uzman arasındaki hizmet bedeli taraflar arasında belirlenir.</p>
             </div>
         </div>
     </div>
 
-    <div id="contactModal" class="modal">
+    <div id="contactModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="contactTitle">
         <div class="modal-content">
-            <span class="close-btn" onclick="closeModal('contactModal')">&times;</span>
-            <h2>Bize Ulaşın</h2>
+            <button class="close-btn" onclick="closeModal('contactModal')" aria-label="Kapat">&times;</button>
+            <h2 id="contactTitle">İletişim Bilgileri</h2>
             <div class="modal-body">
-                <p>Herhangi bir sorunuz, öneriniz veya şikayetiniz için bizimle 7/24 iletişime geçebilirsiniz.</p>
-                <ul style="list-style: none; padding:0; margin-top: 1rem;">
-                    <li style="margin-bottom: 0.5rem;">📧 <strong>E-posta:</strong> info@mobilexpertiz.com.tr</li>
-                    <li style="margin-bottom: 0.5rem;">📞 <strong>Müşteri Hizmetleri:</strong> 0534 295 61 44</li>
-                    <li style="margin-bottom: 0.5rem;">🏢 <strong>Adres:</strong> Dudullu Osb Des San Sitesi 114. Sk. No: 17 Ümraniye / İstanbul</li>
+                <p>Kurumsal iş birliği, demo talebi veya destek için bize aşağıdaki bilgilerden ulaşabilirsiniz.</p>
+                <ul class="modal-contact-list">
+                    <li><strong>E-posta:</strong> info@mobilexpertiz.com.tr</li>
+                    <li><strong>Telefon:</strong> 0534 295 61 44</li>
+                    <li><strong>Adres:</strong> Dudullu OSB Des San. Sitesi 114. Sk. No: 17 Ümraniye / İstanbul</li>
                 </ul>
-                <p style="margin-top:1rem;">Ayrıca uygulama içindeki "Canlı Destek" bölümünden anında uzmanlarımıza bağlanabilirsiniz.</p>
             </div>
         </div>
     </div>
+
+    <script src="script.js"></script>
 </body>
 </html>

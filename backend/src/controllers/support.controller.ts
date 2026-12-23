@@ -144,6 +144,12 @@ export const updateSupportStatus = async (req: Request, res: Response): Promise<
   try {
     const { id } = req.params;
     const { status } = req.body;
+    const allowedStatuses = ['OPEN', 'IN_PROGRESS', 'CLOSED'];
+
+    if (!allowedStatuses.includes(status)) {
+      res.status(400).json({ error: 'Geçersiz destek durumu.' });
+      return;
+    }
 
     await prisma.supportRequest.update({
       where: { id: Number(id) },

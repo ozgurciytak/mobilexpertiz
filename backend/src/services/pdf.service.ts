@@ -1,7 +1,30 @@
 import PDFDocument from 'pdfkit';
 import path from 'path';
 import fs from 'fs';
+import http from 'http';
+import https from 'https';
 import QRCode from 'qrcode';
+
+// Uzak görselleri zaman aşımı ile indirir (PDF üretiminin kilitlenmesini önler)
+const fetchRemoteBuffer = (url: string, timeoutMs = 8000): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    const client = url.startsWith('https://') ? https : http;
+    const req = client.get(url, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`Image fetch failed: ${res.statusCode}`));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+      res.on('error', reject);
+    });
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error('Image fetch timeout'));
+    });
+    req.on('error', reject);
+  });
 
 const getAssetPath = (subPath: string) => {
   const p1 = path.resolve(__dirname, '../assets', subPath);
@@ -189,10 +212,7 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
                               try {
                                   let imgData: Buffer | string;
                                   if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
-                                      const imgRes = await fetch(imageUrl);
-                                      if (!imgRes.ok) throw new Error(`Image fetch failed: ${imgRes.status}`);
-                                      const arrayBuf = await imgRes.arrayBuffer();
-                                      imgData = Buffer.from(arrayBuf);
+                                      imgData = await fetchRemoteBuffer(imageUrl);
                                   } else {
                                       imgData = path.resolve(__dirname, '../../', imageUrl.replace(/^\//, ''));
                                       if (!fs.existsSync(imgData)) throw new Error('Local image not found');
@@ -231,10 +251,7 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
                       try {
                           let imgData: Buffer | string;
                           if (link.startsWith('http://') || link.startsWith('https://')) {
-                              const imgRes = await fetch(link);
-                              if (!imgRes.ok) throw new Error(`Image fetch failed: ${imgRes.status}`);
-                              const arrayBuf = await imgRes.arrayBuffer();
-                              imgData = Buffer.from(arrayBuf);
+                              imgData = await fetchRemoteBuffer(link);
                           } else {
                               imgData = path.resolve(__dirname, '../../', link.replace(/^\//, ''));
                               if (!fs.existsSync(imgData)) throw new Error('Local image not found');
@@ -261,6 +278,17 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
     });
 };
 
+const formatDate = (value: unknown): string => {
+    if (!value) return '-';
+    const date = new Date(value as any);
+    return isNaN(date.getTime()) ? '-' : date.toLocaleString('tr-TR');
+};
+
+const addField = (doc: PDFKit.PDFDocument, label: string, value: unknown): void => {
+    doc.fontSize(11).font('Roboto-Bold').fillColor('#1e293b').text(`${label}: `, { continued: true });
+    doc.font('Roboto').fillColor('#0f172a').text(String(value ?? '-').trim() || '-');
+};
+
 export const createUserProfilePDFBuffer = (userData: any): Promise<Buffer> => {
     return new Promise((resolve, reject) => {
         const doc = createDoc();
@@ -270,11 +298,28 @@ export const createUserProfilePDFBuffer = (userData: any): Promise<Buffer> => {
         doc.on('end', () => resolve(Buffer.concat(chunks)));
         doc.on('error', (err) => reject(err));
 
-        doc.fontSize(18).font('Roboto-Bold').text('Kullanıcı Bilgi Formu', { align: 'center' });
-        doc.moveDown(2);
+        doc.fontSize(20).font('Roboto-Bold').fillColor('#1e293b').text('Kullanıcı Bilgi Formu', { align: 'center' });
+        doc.moveDown(0.5);
+        doc.fontSize(10).font('Roboto').fillColor('#64748b').text('Mobil Expertiz - Sistem Kaydı', { align: 'center' });
+        doc.moveDown(1.5);
+        doc.strokeColor('#cbd5e1').lineWidth(1).moveTo(50, doc.y).lineTo(560, doc.y).stroke();
+        doc.moveDown(1);
 
-        doc.fontSize(12).font('Roboto-Bold').text(`Ad Soyad: `, { continued: true }).font('Roboto').text(userData.name);
-        doc.fontSize(12).font('Roboto-Bold').text(`E-posta: `, { continued: true }).font('Roboto').text(userData.email);
+        addField(doc, 'Ad Soyad', userData.name);
+        addField(doc, 'E-posta', userData.email);
+        addField(doc, 'Telefon', userData.phone);
+        addField(doc, 'Şehir', userData.city);
+        addField(doc, 'Rol', userData.role);
+        if (userData.tcNo) addField(doc, 'TC Kimlik No', userData.tcNo);
+        if (userData.taxOffice) addField(doc, 'Vergi Dairesi', userData.taxOffice);
+        if (userData.taxNumber) addField(doc, 'Vergi Numarası', userData.taxNumber);
+        if (userData.companyName) addField(doc, 'Firma Ünvanı', userData.companyName);
+        if (userData.role === 'EXPERT') {
+            addField(doc, 'Onay Durumu', userData.isApproved ? 'Onaylı' : 'Onay Bekliyor');
+            addField(doc, 'Abonelik', userData.subscriptionActive ? 'Aktif' : 'Pasif');
+            addField(doc, 'Abonelik Bitiş', formatDate(userData.subscriptionEndDate));
+        }
+        addField(doc, 'Kayıt Tarihi', formatDate(userData.createdAt));
 
         doc.end();
     });
@@ -289,10 +334,49 @@ export const createRequestDetailPDFBuffer = (requestData: any): Promise<Buffer> 
         doc.on('end', () => resolve(Buffer.concat(chunks)));
         doc.on('error', (err) => reject(err));
 
-        doc.fontSize(18).font('Roboto-Bold').text('Ekspertiz Talebi Detayları', { align: 'center' });
-        doc.moveDown(2);
+        const user = requestData.user || {};
+        const expert = requestData.selectedExpert || {};
 
-        doc.fontSize(14).font('Roboto-Bold').text(`Başlık: ${requestData.title}`);
+        doc.fontSize(20).font('Roboto-Bold').fillColor('#1e293b').text('Ekspertiz Talebi Detayları', { align: 'center' });
+        doc.moveDown(0.5);
+        doc.fontSize(10).font('Roboto').fillColor('#64748b').text(`Talep No: #${requestData.id ?? '-'}`, { align: 'center' });
+        doc.moveDown(1.5);
+        doc.strokeColor('#cbd5e1').lineWidth(1).moveTo(50, doc.y).lineTo(560, doc.y).stroke();
+        doc.moveDown(1);
+
+        doc.fontSize(13).font('Roboto-Bold').fillColor('#0284c7').text('Talep Bilgileri');
+        doc.moveDown(0.4);
+        addField(doc, 'Başlık', requestData.title);
+        addField(doc, 'Açıklama', requestData.description);
+        addField(doc, 'Konum', requestData.location);
+        addField(doc, 'Araç Bilgisi', requestData.vehicleInfo);
+        addField(doc, 'Plaka', requestData.plate);
+        addField(doc, 'Şasi No', requestData.chassisNumber);
+        addField(doc, 'Durum', requestData.status);
+        addField(doc, 'Oluşturulma', formatDate(requestData.createdAt));
+        if (requestData.isRedirected) {
+            addField(doc, 'Yönlendirildiği Yer', requestData.redirectedTo);
+            addField(doc, 'Yönlendirme Nedeni', requestData.redirectReason);
+        }
+
+        doc.moveDown(1);
+        doc.fontSize(13).font('Roboto-Bold').fillColor('#0284c7').text('Müşteri Bilgileri');
+        doc.moveDown(0.4);
+        addField(doc, 'Ad Soyad', user.name);
+        addField(doc, 'Telefon', user.phone);
+        addField(doc, 'E-posta', user.email);
+
+        if (expert && (expert.name || expert.companyName)) {
+            doc.moveDown(1);
+            doc.fontSize(13).font('Roboto-Bold').fillColor('#0284c7').text('Atanan Uzman');
+            doc.moveDown(0.4);
+            addField(doc, 'Ad Soyad', expert.name);
+            addField(doc, 'Firma', expert.companyName);
+            addField(doc, 'Telefon', expert.phone);
+        }
+
+        doc.moveDown(2);
+        doc.fontSize(9).font('Roboto').fillColor('#94a3b8').text(`Bu belge ${formatDate(new Date())} tarihinde Mobil Expertiz tarafından oluşturulmuştur.`);
 
         doc.end();
     });

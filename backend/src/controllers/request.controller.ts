@@ -64,6 +64,7 @@ export const getMyRequests = async (req: Request, res: Response): Promise<void> 
             include: {
                 user: { select: { id: true, name: true, phone: true }},
                 selectedExpert: { select: { id: true, name: true, phone: true }},
+                quotes: { select: { id: true, status: true } }
             },
             orderBy: { createdAt: 'desc' }
         });
@@ -95,67 +96,45 @@ export const getAvailableRequests = async (req: Request, res: Response): Promise
             return;
         }
 
-        // Fetch requests that are PENDING and in the same city as the expert
-        // If expert has no city set, we could show all or none. Let's show none or only those without location for safety.
-        // Assuming expert.city is set:
-        const whereClause: any = { status: 'PENDING' };
-        if (expert.city) {
-            // We use 'contains' to allow flexibility (e.g. 'İstanbul' vs 'istanbul' vs 'İstanbul - Kadıköy')
-            whereClause.location = {
-                contains: expert.city,
-                mode: 'insensitive' // Requires PostgreSQL, which is used here
-            };
+        // Uzmanın şehri tanımlı değilse eşleşen talep gösterilmez
+        if (!expert.city) {
+            res.status(200).json([]);
+            return;
         }
+
+        const whereClause: any = {
+            status: 'PENDING',
+            // 'contains' ile esnek eşleşme (örn: 'İstanbul' vs 'İstanbul - Kadıköy')
+            location: {
+                contains: expert.city,
+                mode: 'insensitive'
+            }
+        };
 
         const requests = await prisma.expertiseRequest.findMany({
             where: whereClause,
             include: {
-                user: { select: { id: true, name: true }},
-                quotes: { 
-                    select: { 
-                        id: true, price: true, status: true, expertId: true,
-                        expert: {
-                            select: {
-                                id: true,
-                                name: true,
-                                reviewsReceived: {
-                                    select: { rating: true }
-                                }
-                            }
-                        }
-                    }
-                }
+                quotes: { select: { id: true, price: true, status: true, expertId: true } }
             },
             orderBy: { createdAt: 'desc' }
         });
 
-        // Calculate average rating for each quote's expert and sort quotes for the frontend to show highest rated first
+        // Müşteri bilgileri ve diğer uzmanların teklifleri paylaşılmaz; yalnızca talep özeti ve kendi teklifi döner
         const formattedRequests = requests.map(req => {
-            const sortedQuotes = req.quotes.map(q => {
-                const reviews = q.expert?.reviewsReceived || [];
-                const avgRating = reviews.length > 0 
-                  ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length 
-                  : 0;
-
-                return {
-                    id: q.id,
-                    price: q.price,
-                    status: q.status,
-                    expertId: q.expertId,
-                    expertName: q.expert?.name,
-                    expertRating: avgRating,
-                    reviewCount: reviews.length
-                };
-            }).sort((a, b) => b.expertRating - a.expertRating); // Sort descending by rating
-
-            // Hide quotes from other experts if they shouldn't see them? 
-            // In a competitive marketplace, they might only see their own.
-            // But per requirements "İşler puanı yüksek olan olanlara göre verilsin/sıralansın"
-            // We'll return the ranked quotes.
-
+            const ownQuote = req.quotes.find(q => q.expertId === expertId) || null;
             return {
-                ...req,
-                quotes: sortedQuotes
+                id: req.id,
+                title: req.title,
+                description: req.description,
+                vehicleInfo: req.vehicleInfo,
+                location: req.location,
+                plate: req.plate,
+                chassisNumber: req.chassisNumber,
+                status: req.status,
+                createdAt: req.createdAt,
+                quoteCount: req.quotes.length,
+                hasQuoted: Boolean(ownQuote),
+                myQuote: ownQuote ? { id: ownQuote.id, price: ownQuote.price, status: ownQuote.status } : null
             };
         });
 
@@ -211,7 +190,8 @@ export const getRequestDetail = async (req: Request, res: Response): Promise<voi
                         expert: { select: { id: true, name: true, phone: true } }
                     },
                     orderBy: { createdAt: 'desc' }
-                }
+                },
+                review: true
             }
         });
 
@@ -285,7 +265,7 @@ export const redirectRequest = async (req: Request, res: Response): Promise<void
             return;
         }
 
-        const updatedRequest = await (prisma.expertiseRequest as any).update({
+        const updatedRequest = await prisma.expertiseRequest.update({
             where: { id: requestId },
             data: {
                 status: 'REDIRECTED',
@@ -301,6 +281,52 @@ export const redirectRequest = async (req: Request, res: Response): Promise<void
         });
     } catch (error) {
         console.error('redirectRequest error', error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+};
+
+export const cancelRequest = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = req.user?.userId;
+        const requestId = Number(req.params.id);
+
+        if (!userId) {
+            res.status(401).json({ error: 'Unauthorized' });
+            return;
+        }
+        if (isNaN(requestId)) {
+            res.status(400).json({ error: 'Invalid request ID' });
+            return;
+        }
+
+        const request = await prisma.expertiseRequest.findUnique({ where: { id: requestId } });
+        if (!request) {
+            res.status(404).json({ error: 'Request not found' });
+            return;
+        }
+        if (request.userId !== userId) {
+            res.status(403).json({ error: 'Sadece kendi talebinizi iptal edebilirsiniz.' });
+            return;
+        }
+        if (request.status !== 'PENDING' && request.status !== 'QUOTED') {
+            res.status(400).json({ error: 'Sadece bekleyen veya teklif alınmış talepler iptal edilebilir.' });
+            return;
+        }
+
+        const [, updatedRequest] = await prisma.$transaction([
+            prisma.quote.updateMany({
+                where: { requestId, status: 'PENDING' },
+                data: { status: 'REJECTED' }
+            }),
+            prisma.expertiseRequest.update({
+                where: { id: requestId },
+                data: { status: 'CANCELLED' }
+            })
+        ]);
+
+        res.status(200).json({ message: 'Talep iptal edildi.', request: updatedRequest });
+    } catch (error) {
+        console.error('cancelRequest error', error);
         res.status(500).json({ error: 'Internal server error' });
     }
 };

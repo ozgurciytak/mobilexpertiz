@@ -113,7 +113,7 @@ const ProfileScreen = ({ navigation }) => {
         Alert.alert('Hata', 'Lütfen kurumsal bilgilerinizi eksiksiz doldurun.');
         return;
       }
-    } else {
+    } else if (user?.role === 'USER') {
       if (!tcNo.trim()) {
         Alert.alert('Hata', 'TC Kimlik Numarası boş bırakılamaz.');
         return;
@@ -126,6 +126,10 @@ const ProfileScreen = ({ navigation }) => {
 
     // Password change validation
     if (newPassword || confirmPassword) {
+      if (!currentPassword) {
+        Alert.alert('Hata', 'Şifrenizi değiştirmek için mevcut şifrenizi girmelisiniz.');
+        return;
+      }
       if (newPassword.length < 6) {
         Alert.alert('Hata', 'Yeni şifre en az 6 karakter olmalıdır.');
         return;
@@ -142,14 +146,13 @@ const ProfileScreen = ({ navigation }) => {
         name,
         phone,
         city,
-        tcNo: user?.role === 'EXPERT' ? null : tcNo,
-        taxOffice: user?.role === 'EXPERT' ? taxOffice : null,
-        taxNumber: user?.role === 'EXPERT' ? taxNumber : null,
-        companyName: user?.role === 'EXPERT' ? companyName : null,
+        ...(user?.role === 'USER' ? { tcNo } : {}),
+        ...(user?.role === 'EXPERT' ? { taxOffice, taxNumber, companyName } : {}),
       };
 
       if (newPassword) {
         updateData.password = newPassword;
+        updateData.currentPassword = currentPassword;
       }
 
       const response = await apiClient.put('/users/profile', updateData);
@@ -170,6 +173,7 @@ const ProfileScreen = ({ navigation }) => {
       setUser(updatedUser);
 
       // Reset password fields
+      setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
 
@@ -259,7 +263,7 @@ const ProfileScreen = ({ navigation }) => {
               onChangeText={setCity}
             />
 
-            {user?.role === 'USER' ? (
+            {user?.role === 'USER' && (
               <>
                 <Text style={styles.label}>TC Kimlik Numarası</Text>
                 <TextInput
@@ -272,7 +276,8 @@ const ProfileScreen = ({ navigation }) => {
                   onChangeText={setTcNo}
                 />
               </>
-            ) : (
+            )}
+            {user?.role === 'EXPERT' && (
               <>
                 <Text style={styles.label}>Vergi Dairesi</Text>
                 <TextInput
@@ -308,6 +313,16 @@ const ProfileScreen = ({ navigation }) => {
           <View style={styles.formCard}>
             <Text style={styles.sectionTitle}>Şifre Değiştir</Text>
             <Text style={styles.helperText}>Şifrenizi değiştirmek istemiyorsanız bu alanı boş bırakabilirsiniz.</Text>
+
+            <Text style={styles.label}>Mevcut Şifre</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Mevcut şifreniz (şifre değiştirecekseniz zorunlu)"
+              placeholderTextColor="#64748b"
+              secureTextEntry
+              value={currentPassword}
+              onChangeText={setCurrentPassword}
+            />
 
             <Text style={styles.label}>Yeni Şifre</Text>
             <TextInput

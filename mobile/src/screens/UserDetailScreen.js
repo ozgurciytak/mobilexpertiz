@@ -13,8 +13,7 @@ import {
   Platform
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import apiClient from '../api/client';
+import apiClient, { getFileToken } from '../api/client';
 
 const UserDetailScreen = ({ route, navigation }) => {
   const { userId } = route.params;
@@ -40,25 +39,18 @@ const UserDetailScreen = ({ route, navigation }) => {
 
   const fetchUserDetail = async () => {
     try {
-      // We don't have a direct admin/user/:id route yet, but we can use the records route with a filter or add a specific one.
-      // For now, let's assume we use a specific admin route for user details.
-      const response = await apiClient.get(`/admin/records?q=${userId}`);
-      const foundUser = response.data.users.find(u => u.id === userId);
-      if (foundUser) {
-        setUser(foundUser);
-        // Populate edit fields
-        setName(foundUser.name || '');
-        setEmail(foundUser.email || '');
-        setPhone(foundUser.phone || '');
-        setTcNo(foundUser.tcNo || '');
-        setCity(foundUser.city || '');
-        setTaxOffice(foundUser.taxOffice || '');
-        setTaxNumber(foundUser.taxNumber || '');
-        setCompanyName(foundUser.companyName || '');
-      } else {
-        Alert.alert('Hata', 'Kullanıcı bulunamadı.');
-        navigation.goBack();
-      }
+      const response = await apiClient.get(`/admin/users/${userId}`);
+      const foundUser = response.data;
+      setUser(foundUser);
+      // Populate edit fields
+      setName(foundUser.name || '');
+      setEmail(foundUser.email || '');
+      setPhone(foundUser.phone || '');
+      setTcNo(foundUser.tcNo || '');
+      setCity(foundUser.city || '');
+      setTaxOffice(foundUser.taxOffice || '');
+      setTaxNumber(foundUser.taxNumber || '');
+      setCompanyName(foundUser.companyName || '');
     } catch (error) {
       console.error('Fetch user detail error', error);
       Alert.alert('Hata', 'Kullanıcı bilgileri alınamadı.');
@@ -70,7 +62,7 @@ const UserDetailScreen = ({ route, navigation }) => {
 
   const handleDownloadPDF = async () => {
     try {
-      const token = await AsyncStorage.getItem('userToken');
+      const token = await getFileToken();
       const url = `${apiClient.defaults.baseURL}/admin/users/${userId}/pdf?token=${token}`;
       Linking.openURL(url).catch(err => {
         Alert.alert('Hata', 'PDF indirilemedi.');
@@ -104,7 +96,7 @@ const UserDetailScreen = ({ route, navigation }) => {
       Alert.alert('Başarılı', 'Kullanıcı bilgileri güncellendi.');
     } catch (error) {
       console.error('Save user error', error);
-      Alert.alert('Hata', 'Kullanıcı güncellenirken bir hata oluştu.');
+      Alert.alert('Hata', error.response?.data?.error || 'Kullanıcı güncellenirken bir hata oluştu.');
     } finally {
       setSaving(false);
     }
@@ -140,10 +132,10 @@ const UserDetailScreen = ({ route, navigation }) => {
 
         <View style={styles.profileCard}>
           <View style={styles.avatarCircle}>
-            <Text style={styles.avatarText}>{user.name.substring(0, 1).toUpperCase()}</Text>
+            <Text style={styles.avatarText}>{(user.name || '?').substring(0, 1).toUpperCase()}</Text>
           </View>
           <Text style={styles.userName}>{user.name}</Text>
-          <Text style={styles.userRole}>{user.role}</Text>
+          <Text style={styles.userRole}>{user.role === 'EXPERT' ? 'Uzman' : user.role === 'ADMIN' ? 'Yönetici' : 'Üye'}</Text>
           
           {user.isBlocked && (
             <View style={styles.blockedBadge}>

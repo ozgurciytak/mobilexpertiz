@@ -9,7 +9,8 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
-  Image
+  Image,
+  Linking
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { StatusBar } from 'expo-status-bar';
@@ -33,8 +34,19 @@ const RegisterScreen = ({ navigation }) => {
   const { register } = useAuth();
 
   const handleRegister = async () => {
-    if (!name || !email || !phone || !password || !city) {
+    if (!name.trim() || !email.trim() || !phone.trim() || !password || !city.trim()) {
       Alert.alert('Hata', 'Lütfen tüm zorunlu alanları doldurun.');
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email.trim())) {
+      Alert.alert('Geçersiz E-posta', 'Lütfen geçerli bir e-posta adresi giriniz.');
+      return;
+    }
+
+    if (password.length < 6) {
+      Alert.alert('Hata', 'Şifre en az 6 karakter olmalıdır.');
       return;
     }
 
@@ -44,8 +56,12 @@ const RegisterScreen = ({ navigation }) => {
         return;
       }
     } else if (role === 'EXPERT') {
-      if (!taxOffice || !taxNumber || !companyName) {
+      if (!taxOffice.trim() || !taxNumber.trim() || !companyName.trim()) {
         Alert.alert('Hata', 'Lütfen kurumsal bilgilerinizi eksiksiz doldurun.');
+        return;
+      }
+      if (!/^\d{10,11}$/.test(taxNumber.trim())) {
+        Alert.alert('Hata', 'Vergi numarası 10 veya 11 haneli olmalıdır.');
         return;
       }
     }
@@ -210,6 +226,18 @@ const RegisterScreen = ({ navigation }) => {
               </Text>
             </TouchableOpacity>
 
+            <Text style={styles.legalNotice}>
+              Kayıt olarak{' '}
+              <Text style={styles.legalLink} onPress={() => Linking.openURL('https://mobilexpertiz.vercel.app/privacy.html')}>
+                Gizlilik Politikası
+              </Text>
+              {' '}ve{' '}
+              <Text style={styles.legalLink} onPress={() => Linking.openURL('https://mobilexpertiz.vercel.app/terms.html')}>
+                Kullanım Koşulları
+              </Text>
+              {'\''}nı okuduğunuzu ve kabul ettiğinizi onaylarsınız.
+            </Text>
+
             <TouchableOpacity
               style={styles.registerButton}
               onPress={handleRegister}
@@ -360,6 +388,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     flex: 1,
     lineHeight: 20,
+  },
+  legalNotice: {
+    color: '#94a3b8',
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 16,
+  },
+  legalLink: {
+    color: '#38bdf8',
+    fontWeight: 'bold',
   },
 });
 

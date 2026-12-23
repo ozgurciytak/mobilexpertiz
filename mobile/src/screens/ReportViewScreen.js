@@ -12,9 +12,8 @@ import {
   SafeAreaView,
   Platform,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WebView } from 'react-native-webview';
-import apiClient from '../api/client';
+import apiClient, { getFileToken } from '../api/client';
 
 const getStatusColor = (status) => {
   if (status === 'Orijinal') return '#22c55e';
@@ -39,12 +38,11 @@ const ReportViewScreen = ({ route, navigation }) => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const token = await AsyncStorage.getItem('userToken');
-      if (token) {
-        const timestamp = new Date().getTime();
-        const url = `${apiClient.defaults.baseURL}/reports/request/${requestId}/pdf?token=${token}&t=${timestamp}`;
-        setPdfUrl(url);
-      }
+      // PDF bağlantısı için kısa ömürlü dosya token'ı kullanılır (oturum token'ı URL'e yazılmaz)
+      const token = await getFileToken();
+      const timestamp = new Date().getTime();
+      const url = `${apiClient.defaults.baseURL}/reports/request/${requestId}/pdf?token=${token}&t=${timestamp}`;
+      setPdfUrl(url);
 
       const response = await apiClient.get(`/reports/request/${requestId}`);
       setReport(response.data);

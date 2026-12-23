@@ -14,3 +14,8 @@ mobile/.env
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Debug / test artifacts
+backend/test_output.txt
+backend/test_report.pdf
+mobile/build_log.txt

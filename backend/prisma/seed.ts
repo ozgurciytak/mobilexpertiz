@@ -4,7 +4,12 @@ import bcrypt from 'bcrypt';
 const prisma = new PrismaClient();
 
 async function main() {
-  const hashedPassword = await bcrypt.hash('123456', 10);
+  const seedPassword = process.env.SEED_PASSWORD;
+  if (!seedPassword || seedPassword.length < 6) {
+    console.error('SEED_PASSWORD ortam değişkeni tanımlı değil veya 6 karakterden kısa. Seed iptal edildi.');
+    process.exit(1);
+  }
+  const hashedPassword = await bcrypt.hash(seedPassword, 10);
 
   // 1. Standart Kullanıcı
   const user = await prisma.user.upsert({

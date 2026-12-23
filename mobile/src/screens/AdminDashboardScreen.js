@@ -53,6 +53,7 @@ const AdminDashboardScreen = ({ route, navigation }) => {
       case 'APPROVED': return 'Onaylandı';
       case 'REJECTED': return 'Reddedildi';
       case 'OPEN': return 'Açık / İşlemde';
+      case 'IN_PROGRESS': return 'İşlemde';
       case 'CLOSED': return 'Kapalı / Çözüldü';
       default: return status;
     }
@@ -126,7 +127,7 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                   await apiClient.put(`/admin/payments/${paymentId}/approve`, { status: 'APPROVED' });
                   fetchData();
                   Alert.alert('Başarılı', 'Ödeme onaylandı ve süre uzatıldı.');
-              } catch (e) { Alert.alert('Hata', 'İşlem yapılamadı.'); }
+              } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'İşlem yapılamadı.'); }
           }}
       ]);
   };
@@ -136,7 +137,7 @@ const AdminDashboardScreen = ({ route, navigation }) => {
           await apiClient.put('/admin/settings', { key, value });
           Alert.alert('Başarılı', 'Ayar güncellendi.');
           fetchData();
-      } catch (e) { Alert.alert('Hata', 'Güncellenemedi.'); }
+      } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Güncellenemedi.'); }
   };
 
   const renderPaymentItem = ({ item }) => {
@@ -152,7 +153,9 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                         style={{ marginTop: 10, alignSelf: 'flex-start' }}
                         onPress={() => {
                             const baseUrl = apiClient.defaults.baseURL.replace('/api', '');
-                            const fullUrl = `${baseUrl}${item.receiptUrl}`;
+                            const fullUrl = /^https?:\/\//i.test(item.receiptUrl)
+                                ? item.receiptUrl
+                                : `${baseUrl}${item.receiptUrl.startsWith('/') ? '' : '/'}${item.receiptUrl}`;
                             Linking.openURL(fullUrl).catch(err => {
                                 Alert.alert('Hata', 'Dekont açılamadı.');
                             });
@@ -253,8 +256,13 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                             Alert.alert('Onay', 'Bu uzmanı onaylamak istiyor musunuz?', [
                                 { text: 'Vazgeç' },
                                 { text: 'Onayla', onPress: async () => {
-                                    await apiClient.put(`/admin/users/${item.id}/edit`, { isApproved: true });
-                                    fetchData();
+                                    try {
+                                        await apiClient.put(`/users/${item.id}/approve`, { isApproved: true });
+                                        fetchData();
+                                        Alert.alert('Başarılı', 'Uzman hesabı onaylandı.');
+                                    } catch (e) {
+                                        Alert.alert('Hata', e.response?.data?.error || 'Uzman onaylanamadı.');
+                                    }
                                 }}
                             ]);
                         }}
@@ -269,13 +277,24 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                         Alert.alert('Blok İşlemi', item.isBlocked ? 'Engeli kaldırmak istiyor musunuz?' : 'Kullanıcıyı engellemek istiyor musunuz?', [
                             { text: 'Vazgeç' },
                             { text: 'Evet', onPress: async () => {
-                                await apiClient.put(`/admin/users/${item.id}/block`, { isBlocked: !item.isBlocked });
-                                fetchData();
+                                try {
+                                    await apiClient.put(`/admin/users/${item.id}/block`, { isBlocked: !item.isBlocked });
+                                    fetchData();
+                                } catch (e) {
+                                    Alert.alert('Hata', e.response?.data?.error || 'İşlem yapılamadı.');
+                                }
                             }}
                         ]);
                     }}
                 >
                     <Text style={styles.actionBtnText}>{item.isBlocked ? 'ENGELİ KALDIR' : 'ENGELLE'}</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    style={[styles.actionBtn, { backgroundColor: '#0ea5e9' }]}
+                    onPress={() => navigation.navigate('UserDetail', { userId: item.id })}
+                >
+                    <Text style={styles.actionBtnText}>DETAY</Text>
                 </TouchableOpacity>
             </View>
           </View>

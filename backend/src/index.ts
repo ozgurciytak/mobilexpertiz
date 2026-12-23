@@ -1,6 +1,6 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import path from 'path';
 
 import helmet from 'helmet';
@@ -17,8 +17,7 @@ import uploadRoutes from './routes/upload.routes';
 import paymentRoutes from './routes/payment.routes';
 import supportRoutes from './routes/support.routes';
 import adminRoutes from './routes/admin.routes';
-
-dotenv.config();
+import { verifyReportJson, verifyReportPage } from './controllers/verify.controller';
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -29,8 +28,23 @@ app.use(helmet({
   contentSecurityPolicy: false // Mobile & WebView compatibility
 }));
 
-app.use(cors());
-app.use(express.json());
+// CORS: mobil uygulama Origin göndermez; web istekleri CORS_ORIGINS ortam değişkeni ile sınırlandırılır
+const allowedOrigins = (process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('CORS origin not allowed'));
+  }
+}));
+app.use(express.json({ limit: '1mb' }));
 
 // Rate Limiting (DDoS & Brute-force protection)
 const generalLimiter = rateLimit({
@@ -49,13 +63,21 @@ const authLimiter = rateLimit({
   message: { error: 'Çok fazla giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.' }
 });
 
+const verifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Çok fazla doğrulama isteği gönderildi, lütfen daha sonra tekrar deneyin.' }
+});
+
 app.use('/api/', generalLimiter);
 
 // Sensitive Body Logger Sanitization (PCI-DSS & KVKK compliance)
 const sanitizeBody = (body: any) => {
   if (!body || typeof body !== 'object') return body;
   const clone = { ...body };
-  const sensitiveKeys = ['password', 'cardNumber', 'cvc', 'expiry', 'token', 'resetCode', 'tcNo'];
+  const sensitiveKeys = ['password', 'currentPassword', 'newPassword', 'cardNumber', 'cvc', 'expiry', 'token', 'resetCode', 'tcNo', 'code'];
   for (const key of sensitiveKeys) {
     if (key in clone && clone[key]) {
       clone[key] = '***REDACTED***';
@@ -64,13 +86,15 @@ const sanitizeBody = (body: any) => {
   return clone;
 };
 
-app.use((req, res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
-  if (req.body && Object.keys(req.body).length > 0) {
-    console.log('Body:', JSON.stringify(sanitizeBody(req.body)));
-  }
-  next();
-});
+if (process.env.NODE_ENV !== 'production') {
+  app.use((req, res, next) => {
+    console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl.split('?')[0]}`);
+    if (req.body && Object.keys(req.body).length > 0) {
+      console.log('Body:', JSON.stringify(sanitizeBody(req.body)));
+    }
+    next();
+  });
+}
 
 // Routes
 app.use('/api/auth', authLimiter, authRoutes);
@@ -84,6 +108,10 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/admin', adminRoutes);
 
+// Public QR doğrulama (JSON + sunucu tarafı HTML sayfası)
+app.get('/api/verify-report/:requestId', verifyLimiter, verifyReportJson);
+app.get('/verify-report/:requestId', verifyLimiter, verifyReportPage);
+
 // Serve static files from uploads directory
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
@@ -95,13 +123,18 @@ app.get('/health', (req, res) => {
 // Global error handler
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error('[GLOBAL ERROR]', err);
-  res.status(500).json({ error: 'Internal server error', details: err.message });
+  if (res.headersSent) return next(err);
+  const isProd = process.env.NODE_ENV === 'production';
+  const status = typeof err?.status === 'number' ? err.status : (err?.message === 'CORS origin not allowed' ? 403 : 500);
+  res.status(status).json({
+    error: status === 500 ? 'Internal server error' : err.message,
+    ...(isProd ? {} : { details: err?.message })
+  });
 });
 
 if (process.env.VERCEL !== '1') {
   const server = app.listen(Number(port), '0.0.0.0', () => {
     console.log(`Server is running on http://localhost:${port}`);
-    console.log(`Accessible on local network via http://192.168.1.166:${port}`);
   });
 
   // Bağlantı stabilitesi için keep-alive ayarları

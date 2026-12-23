@@ -68,6 +68,24 @@ const SupportScreen = ({ navigation }) => {
     }
   };
 
+  const getStatusLabel = (status) => {
+    switch (status) {
+      case 'OPEN': return 'Açık';
+      case 'IN_PROGRESS': return 'İşlemde';
+      case 'CLOSED': return 'Çözüldü';
+      default: return status;
+    }
+  };
+
+  const getStatusColor = (status) => {
+    switch (status) {
+      case 'OPEN': return '#0ea5e9';
+      case 'IN_PROGRESS': return '#eab308';
+      case 'CLOSED': return '#22c55e';
+      default: return '#64748b';
+    }
+  };
+
   const renderRequestItem = ({ item }) => (
     <TouchableOpacity 
       style={styles.card}
@@ -75,8 +93,8 @@ const SupportScreen = ({ navigation }) => {
     >
       <View style={styles.cardHeader}>
         <Text style={styles.cardSubject}>{item.subject}</Text>
-        <View style={[styles.badge, { backgroundColor: item.status === 'CLOSED' ? '#991b1b' : '#065f46' }]}>
-          <Text style={styles.badgeText}>{item.status}</Text>
+        <View style={[styles.badge, { backgroundColor: getStatusColor(item.status) }]}>
+          <Text style={styles.badgeText}>{getStatusLabel(item.status)}</Text>
         </View>
       </View>
       <View style={styles.cardFooter}>

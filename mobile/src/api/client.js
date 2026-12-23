@@ -1,9 +1,6 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
 
-// Gerçek cihazlar (telefon/tablet) için bilgisayarın yerel IP adresi kullanılır.
-const LOCAL_IP = '192.168.1.166';
 const BASE_URL = 'https://mobilexpertiz.vercel.app/api';
 
 // Logout callback - AuthContext tarafından set edilir
@@ -30,14 +27,17 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+// Yalnızca güvenle tekrarlanabilir (idempotent) istekler için retry yapılır
+const RETRYABLE_METHODS = new Set(['get', 'head', 'options', 'put', 'delete']);
+
 // Response interceptor: 401 yönetimi + retry mantığı
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config;
 
-    // 401 Unauthorized → token süresi dolmuş, logout yap
-    if (error.response?.status === 401) {
+    // 401 Unauthorized → token süresi dolmuş, logout yap (giriş denemesi hariç)
+    if (error.response?.status === 401 && !config?.url?.includes('/auth/login')) {
       await AsyncStorage.removeItem('userToken');
       await AsyncStorage.removeItem('user');
       if (_logoutCallback) {
@@ -46,8 +46,10 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    const method = (config?.method || 'get').toLowerCase();
+
     // Network hatası veya timeout için retry mekanizması (maks 3 deneme)
-    if (!config || config.__retryCount >= 3) {
+    if (!config || config.__retryCount >= 3 || !RETRYABLE_METHODS.has(method)) {
       return Promise.reject(error);
     }
 
@@ -68,5 +70,29 @@ apiClient.interceptors.response.use(
     return apiClient(config);
   }
 );
+
+// PDF/export gibi dosya indirme linkleri için kısa ömürlü (5 dk) dosya token'ı döner.
+// Oturum token'ı URL içinde asla kullanılmaz.
+let cachedFileToken = null;
+let cachedFileTokenExpiry = 0;
+let cachedFileSessionToken = null;
+
+export const getFileToken = async (forceRefresh = false) => {
+  const sessionToken = await AsyncStorage.getItem('userToken');
+  if (
+    !forceRefresh &&
+    cachedFileToken &&
+    cachedFileSessionToken === sessionToken &&
+    Date.now() < cachedFileTokenExpiry - 15000
+  ) {
+    return cachedFileToken;
+  }
+  const response = await apiClient.get('/auth/file-token');
+  cachedFileToken = response.data.token;
+  cachedFileSessionToken = sessionToken;
+  const expiresIn = Number(response.data.expiresIn) || 300;
+  cachedFileTokenExpiry = Date.now() + expiresIn * 1000;
+  return cachedFileToken;
+};
 
 export default apiClient;

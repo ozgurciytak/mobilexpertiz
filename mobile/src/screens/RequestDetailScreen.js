@@ -12,9 +12,8 @@ import {
   Linking
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/AuthContext';
-import apiClient from '../api/client';
+import apiClient, { getFileToken } from '../api/client';
 
 const RequestDetailScreen = ({ route, navigation }) => {
   const { requestId } = route.params;
@@ -29,40 +28,9 @@ const RequestDetailScreen = ({ route, navigation }) => {
     fetchRequestDetail();
   }, []);
 
-  const handleRedirect = async () => {
-    Alert.prompt(
-      'Kurumsal Ekspertize Yönlendir',
-      'Yönlendirmek istediğiniz şube veya merkez adını giriniz:',
-      [
-        { text: 'İptal', style: 'cancel' },
-        {
-          text: 'Yönlendir',
-          onPress: async (location) => {
-            if (!location) {
-              Alert.alert('Hata', 'Yönlendirilecek yer bilgisi zorunludur.');
-              return;
-            }
-            try {
-              await apiClient.put(`/requests/${requestId}/redirect`, {
-                redirectedTo: location,
-                redirectReason: 'Mobil uzman tarafından kurumsal şubeye yönlendirildi.'
-              });
-              Alert.alert('Başarılı', 'Talep kurumsal ekspertize yönlendirildi.', [
-                { text: 'Tamam', onPress: () => fetchRequestDetail() }
-              ]);
-            } catch (error) {
-              Alert.alert('Hata', 'Yönlendirme işlemi başarısız oldu.');
-            }
-          }
-        }
-      ],
-      'plain-text'
-    );
-  };
-
   const handleDownloadPDF = async () => {
     try {
-      const token = await AsyncStorage.getItem('userToken');
+      const token = await getFileToken();
       const url = `${apiClient.defaults.baseURL}/requests/${requestId}/pdf?token=${token}`;
       Linking.openURL(url).catch(err => {
         Alert.alert('Hata', 'PDF indirilemedi.');
@@ -70,6 +38,30 @@ const RequestDetailScreen = ({ route, navigation }) => {
     } catch (error) {
       Alert.alert('Hata', 'Yetkilendirme hatası.');
     }
+  };
+
+  const handleCancelRequest = () => {
+    Alert.alert(
+      'Talebi İptal Et',
+      'Bu ekspertiz talebini iptal etmek istediğinize emin misiniz? Verilen teklifler reddedilecektir.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Evet, İptal Et',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiClient.put(`/requests/${requestId}/cancel`);
+              Alert.alert('Başarılı', 'Talebiniz iptal edildi.', [
+                { text: 'Tamam', onPress: () => navigation.goBack() }
+              ]);
+            } catch (error) {
+              Alert.alert('Hata', error.response?.data?.error || 'Talep iptal edilemedi.');
+            }
+          }
+        }
+      ]
+    );
   };
 
   const fetchRequestDetail = async () => {
@@ -124,7 +116,7 @@ const RequestDetailScreen = ({ route, navigation }) => {
                 { text: 'Tamam', onPress: () => fetchRequestDetail() }
               ]);
             } catch (error) {
-              Alert.alert('Hata', 'Teklif kabul edilirken bir hata oluştu.');
+              Alert.alert('Hata', error.response?.data?.error || 'Teklif kabul edilirken bir hata oluştu.');
             }
           }
         }
@@ -236,6 +228,22 @@ const RequestDetailScreen = ({ route, navigation }) => {
             )}
           </View>
 
+          {request.isRedirected && (
+            <View style={[styles.detailCard, { borderLeftWidth: 5, borderLeftColor: '#8b5cf6' }]}>
+              <Text style={styles.sectionTitle}>➡️ Yönlendirme Bilgisi</Text>
+              <Text style={styles.sectionContent}><Text style={{ fontWeight: 'bold' }}>Yönlendirilen Yer:</Text> {request.redirectedTo}</Text>
+              {request.redirectReason ? (
+                <Text style={[styles.sectionContent, { marginTop: 6 }]}><Text style={{ fontWeight: 'bold' }}>Neden:</Text> {request.redirectReason}</Text>
+              ) : null}
+            </View>
+          )}
+
+          {isOwner && (request.status === 'PENDING' || request.status === 'QUOTED') && (
+            <TouchableOpacity style={styles.cancelRequestButton} onPress={handleCancelRequest}>
+              <Text style={styles.cancelRequestButtonText}>Talebi İptal Et</Text>
+            </TouchableOpacity>
+          )}
+
           {(isOwner || user?.role === 'ADMIN') && (request.status === 'PENDING' || request.status === 'QUOTED') && (
             <View style={styles.quotesSection}>
               <Text style={styles.sectionTitle}>Gelen Teklifler ({request.quotes?.length || 0})</Text>
@@ -282,15 +290,6 @@ const RequestDetailScreen = ({ route, navigation }) => {
                   <Text style={styles.whatsappButtonText}>💬 WhatsApp'tan Yaz</Text>
                 </TouchableOpacity>
               )}
-            {request.isRedirected && (
-          <View style={[styles.infoCard, { borderLeftColor: '#8b5cf6' }]}>
-            <Text style={styles.cardTitle}>➡️ Yönlendirme Bilgisi</Text>
-            <Text style={styles.cardText}><Text style={styles.bold}>Yönlendirilen Yer:</Text> {request.redirectedTo}</Text>
-            {request.redirectReason && (
-              <Text style={styles.cardText}><Text style={styles.bold}>Neden:</Text> {request.redirectReason}</Text>
-            )}
-          </View>
-        )}
             </View>
           )}
 
@@ -349,7 +348,7 @@ const RequestDetailScreen = ({ route, navigation }) => {
                 <Text style={styles.viewReportButtonText}>📄 Ekspertiz Raporunu Görüntüle</Text>
               </TouchableOpacity>
 
-              {isOwner && !request.review && (
+              {isOwner && request.status === 'COMPLETED' && !request.review && (
                 <TouchableOpacity 
                   style={styles.reviewButton}
                   onPress={() => navigation.navigate('ReviewCreate', { 
@@ -409,6 +408,20 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0f172a',
+  },
+  cancelRequestButton: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: '#ef4444',
+    borderRadius: 14,
+    padding: 14,
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  cancelRequestButtonText: {
+    color: '#ef4444',
+    fontWeight: 'bold',
+    fontSize: 14,
   },
   centerContainer: {
     flex: 1,

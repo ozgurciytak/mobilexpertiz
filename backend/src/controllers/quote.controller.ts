@@ -7,9 +7,20 @@ export const submitQuote = async (req: Request, res: Response): Promise<void> =>
         const expertId = req.user?.userId;
         const { requestId, price, message } = req.body;
 
-        if (!requestId || !price) {
+        if (!requestId || price === undefined || price === null || price === '') {
            res.status(400).json({ error: 'requestId and price are required' });
            return;
+        }
+
+        const numericPrice = Number(price);
+        if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+            res.status(400).json({ error: 'Geçerli bir teklif tutarı giriniz.' });
+            return;
+        }
+
+        if (req.user?.role !== 'EXPERT') {
+            res.status(403).json({ error: 'Sadece uzmanlar teklif verebilir.' });
+            return;
         }
 
         const expert = await prisma.user.findUnique({ where: { id: expertId } });
@@ -18,9 +29,16 @@ export const submitQuote = async (req: Request, res: Response): Promise<void> =>
             return;
         }
 
-        if (!expert.subscriptionActive || (expert.subscriptionEndDate && new Date() > expert.subscriptionEndDate)) {
-             res.status(403).json({ error: 'Active subscription is required to submit quotes' });
-             return;
+        // Abonelik kontrolü (süresi dolmuş abonelikler teklif veremez)
+        const now = new Date();
+        const isSubscriptionValid = expert.subscriptionActive && (!expert.subscriptionEndDate || expert.subscriptionEndDate > now);
+
+        if (!isSubscriptionValid) {
+            res.status(403).json({
+                error: 'Aboneliğiniz sona ermiş veya aktif değil. Teklif verebilmek için lütfen ödeme yapın.',
+                requiresPayment: true
+            });
+            return;
         }
 
         const request = await prisma.expertiseRequest.findUnique({ where: { id: Number(requestId) } });
@@ -43,44 +61,27 @@ export const submitQuote = async (req: Request, res: Response): Promise<void> =>
              return;
         }
 
-        // Check expert subscription status
-    if (!expert || expert.role !== 'EXPERT') {
-      res.status(403).json({ error: 'Sadece uzmanlar teklif verebilir.' });
-      return;
-    }
-
-    const now = new Date();
-    const isSubscriptionValid = expert.subscriptionActive && expert.subscriptionEndDate && expert.subscriptionEndDate > now;
-
-    if (!isSubscriptionValid) {
-      res.status(403).json({ 
-        error: 'Aboneliğiniz sona ermiş veya aktif değil. Teklif verebilmek için lütfen ödeme yapın.',
-        requiresPayment: true 
-      });
-      return;
-    }
-
-    const quote = await prisma.quote.create({
-      data: {
-        requestId: Number(requestId),
-        expertId: expertId as number,
-        price: Number(price),
-        message,
-        status: 'PENDING', // Added status field
-      },
-    });
-
-        // Update request status to QUOTED if it was PENDING
-        await prisma.expertiseRequest.update({
-            where: { id: Number(requestId) },
-            data: { status: 'QUOTED' }
-        });
+        const [quote] = await prisma.$transaction([
+            prisma.quote.create({
+                data: {
+                    requestId: Number(requestId),
+                    expertId: expertId as number,
+                    price: numericPrice,
+                    message,
+                    status: 'PENDING'
+                }
+            }),
+            prisma.expertiseRequest.update({
+                where: { id: Number(requestId) },
+                data: { status: 'QUOTED' }
+            })
+        ]);
 
         // Araç sahibine anlık push bildirim gönder
         sendPushNotification({
           toUserId: request.userId,
           title: 'Yeni Bir Teklif Aldınız! 🚗',
-          body: `${expert.name} uzmanı aracınız için ${price} ₺ teklif sundu.`,
+          body: `${expert.name} uzmanı aracınız için ${numericPrice} ₺ teklif sundu.`,
           data: { requestId: request.id }
         }).catch(err => console.error('Push notification error:', err));
 

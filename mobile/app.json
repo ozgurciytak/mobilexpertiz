@@ -17,29 +17,30 @@
     },
     "android": {
       "package": "com.mobil.expertiz.app.main",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "backgroundColor": "#0f172a",
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "permissions": [
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.CAMERA"
       ]
     },
     "plugins": [
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Mobil Expertiz to access your camera."
+          "cameraPermission": "Mobil Expertiz, QR kod okutma ve ekspertiz fotoğrafı çekme amacıyla kameranıza erişim ister.",
+          "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Mobil Expertiz to access your photos."
+          "photosPermission": "Mobil Expertiz, ekspertiz raporlarına fotoğraf ve belge ekleyebilmeniz için galerinize erişim ister."
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "extra": {
       "eas": {

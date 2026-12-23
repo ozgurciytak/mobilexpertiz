@@ -57,7 +57,7 @@ const SupportDetailScreen = ({ route, navigation }) => {
       fetchDetail();
     } catch (error) {
       console.error('Send message error', error);
-      Alert.alert('Hata', 'Mesaj gönderilemedi.');
+      Alert.alert('Hata', error.response?.data?.error || 'Mesaj gönderilemedi.');
     } finally {
       setSubmitting(false);
     }

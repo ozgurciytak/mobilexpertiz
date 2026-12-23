@@ -197,28 +197,26 @@ const ReportCreateScreen = ({ route, navigation }) => {
         };
       });
 
-      // Create Report First (Always create report, even if redirected)
+      // Rapor ve (varsa) yönlendirme tek istekte atomik olarak oluşturulur
       await apiClient.post('/reports', {
         requestId,
-        content: isRedirecting ? `[YÖNLENDİRİLDİ] ${content}` : content,
+        content,
         documentUrls: documentUrlString || null,
-        vehicleParts: Object.keys(finalVehicleParts).length > 0 ? finalVehicleParts : null
+        vehicleParts: Object.keys(finalVehicleParts).length > 0 ? finalVehicleParts : null,
+        ...(isRedirecting
+          ? {
+              redirectedTo: redirectedTo.trim(),
+              redirectReason: redirectReason.trim() || 'Detaylı ekspertiz gerekliliği.'
+            }
+          : {})
       });
-
-      // If redirecting, update the request status and details
-      if (isRedirecting) {
-          await apiClient.put(`/requests/${requestId}/redirect`, {
-              redirectedTo,
-              redirectReason: redirectReason || 'Detaylı ekspertiz gerekliliği.'
-          });
-      }
       
       Alert.alert('Başarılı', isRedirecting ? 'İşlem başarıyla yönlendirildi.' : 'Ekspertiz raporu başarıyla sisteme yüklendi ve işlem tamamlandı.', [
         { text: 'Tamam', onPress: () => navigation.navigate('Home') }
       ]);
     } catch (error) {
       console.error('Report creation error', error);
-      Alert.alert('Hata', error.message || 'Rapor gönderilirken bir hata oluştu.');
+      Alert.alert('Hata', error.response?.data?.error || error.message || 'Rapor gönderilirken bir hata oluştu.');
     } finally {
       setSubmitting(false);
     }

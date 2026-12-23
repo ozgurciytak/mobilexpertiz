@@ -6,7 +6,7 @@ import { sendPushNotification } from '../services/pushNotification.service';
 export const createReport = async (req: Request, res: Response): Promise<void> => {
     try {
         const expertId = req.user?.userId;
-        const { requestId, content, documentUrls, vehicleParts } = req.body;
+        const { requestId, content, documentUrls, vehicleParts, redirectedTo, redirectReason } = req.body;
 
         if (!requestId || !content) {
             res.status(400).json({ error: 'requestId and content are required' });
@@ -36,29 +36,50 @@ export const createReport = async (req: Request, res: Response): Promise<void> =
              return;
         }
 
-        const report = await prisma.report.create({
-            data: {
-                requestId: Number(requestId),
-                expertId: expertId as number,
-                content,
-                documentUrls,
-                vehicleParts: vehicleParts || null // Optional detailed parts data
-            }
-        });
+        const cleanRedirectedTo = typeof redirectedTo === 'string' ? redirectedTo.trim() : '';
+        const isRedirecting = cleanRedirectedTo.length > 0;
+        const cleanRedirectReason = typeof redirectReason === 'string' ? redirectReason.trim() : '';
 
-        // Update the request to COMPLETED once report is created
-        await prisma.expertiseRequest.update({
-            where: { id: Number(requestId) },
-            data: { status: 'COMPLETED' }
-        });
+        // Rapor oluşturma ve talep durumu güncellemesi tek transaction içinde yapılır (kısmi veri oluşmaz)
+        const [report] = await prisma.$transaction([
+            prisma.report.create({
+                data: {
+                    requestId: Number(requestId),
+                    expertId: expertId as number,
+                    content,
+                    documentUrls,
+                    vehicleParts: vehicleParts || null // Optional detailed parts data
+                }
+            }),
+            prisma.expertiseRequest.update({
+                where: { id: Number(requestId) },
+                data: isRedirecting
+                    ? {
+                        status: 'REDIRECTED',
+                        isRedirected: true,
+                        redirectedTo: cleanRedirectedTo,
+                        redirectReason: cleanRedirectReason || null
+                    }
+                    : { status: 'COMPLETED' }
+            })
+        ]);
 
         // Araç sahibine raporun tamamlandığı bildirimini gönder
-        sendPushNotification({
-          toUserId: request.userId,
-          title: 'Ekspertiz Raporunuz Hazır! 📄',
-          body: `"${request.title}" aracınızın ekspertiz raporu hazırlandı ve PDF olarak yüklendi.`,
-          data: { requestId: request.id }
-        }).catch(err => console.error('Push notification error:', err));
+        if (isRedirecting) {
+            sendPushNotification({
+              toUserId: request.userId,
+              title: 'Ekspertiz Yönlendirmesi Yapıldı 📍',
+              body: `"${request.title}" talebiniz ${cleanRedirectedTo} adresine yönlendirildi. Detaylar için uygulamayı inceleyin.`,
+              data: { requestId: request.id }
+            }).catch(err => console.error('Push notification error:', err));
+        } else {
+            sendPushNotification({
+              toUserId: request.userId,
+              title: 'Ekspertiz Raporunuz Hazır! 📄',
+              body: `"${request.title}" aracınızın ekspertiz raporu hazırlandı ve PDF olarak yüklendi.`,
+              data: { requestId: request.id }
+            }).catch(err => console.error('Push notification error:', err));
+        }
 
         res.status(201).json({ message: 'Report created successfully', report });
     } catch (error) {

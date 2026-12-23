@@ -3,6 +3,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { useAuth } from '../context/AuthContext';
 import { ActivityIndicator, View } from 'react-native';
+import { navigationRef } from './navigationService';
 
 import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
@@ -21,6 +22,7 @@ import SupportScreen from '../screens/SupportScreen';
 import SupportDetailScreen from '../screens/SupportDetailScreen';
 import UserDetailScreen from '../screens/UserDetailScreen';
 import QRScanScreen from '../screens/QRScanScreen';
+import VerifyReportScreen from '../screens/VerifyReportScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import ForgotPasswordScreen from '../screens/ForgotPasswordScreen';
 
@@ -50,7 +52,7 @@ const AppNavigator = () => {
   };
 
   return (
-    <NavigationContainer theme={Theme}>
+    <NavigationContainer ref={navigationRef} theme={Theme}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {user ? (
           <>
@@ -66,10 +68,11 @@ const AppNavigator = () => {
             <Stack.Screen name="Notifications" component={NotificationsScreen} />
             <Stack.Screen name="Subscription" component={SubscriptionScreen} />
             <Stack.Screen name="Support" component={SupportScreen} />
-      <Stack.Screen name="SupportDetail" component={SupportDetailScreen} />
-      <Stack.Screen name="UserDetail" component={UserDetailScreen} />
-      <Stack.Screen name="QRScan" component={QRScanScreen} />
-      <Stack.Screen name="Profile" component={ProfileScreen} />
+            <Stack.Screen name="SupportDetail" component={SupportDetailScreen} />
+            <Stack.Screen name="UserDetail" component={UserDetailScreen} />
+            <Stack.Screen name="QRScan" component={QRScanScreen} />
+            <Stack.Screen name="VerifyReport" component={VerifyReportScreen} />
+            <Stack.Screen name="Profile" component={ProfileScreen} />
           </>
         ) : (
           <>

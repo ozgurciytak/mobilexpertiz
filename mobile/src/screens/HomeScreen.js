@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, SafeAreaView, TouchableOpacity, Alert, ScrollView, ActivityIndicator, Image, Dimensions, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/AuthContext';
-import apiClient from '../api/client';
+import apiClient, { getFileToken } from '../api/client';
 import { registerForPushNotificationsAsync } from '../services/notificationService';
 
 const { width } = Dimensions.get('window');
@@ -11,6 +10,12 @@ const { width } = Dimensions.get('window');
 const HomeScreen = ({ navigation }) => {
   const { user, logout, setUser } = useAuth();
   const [loading, setLoading] = useState(false);
+
+  // Abonelik hem aktif hem de süresi dolmamış olmalıdır
+  const isSubscriptionValid = Boolean(
+    user?.subscriptionActive &&
+    (!user?.subscriptionEndDate || new Date(user.subscriptionEndDate) > new Date())
+  );
 
   useEffect(() => {
     // Uygulama açıldığında push bildirim token'ını kaydet
@@ -69,16 +74,16 @@ const HomeScreen = ({ navigation }) => {
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Dynamic Status (Expert Only) */}
         {user?.role === 'EXPERT' && (
-          <View style={[styles.statusBanner, { backgroundColor: user.subscriptionActive ? '#065f46' : '#7f1d1d' }]}>
+          <View style={[styles.statusBanner, { backgroundColor: isSubscriptionValid ? '#065f46' : '#7f1d1d' }]}>
             <View style={{ flex: 1 }}>
                 <Text style={styles.statusBannerText}>
-                    {user.subscriptionActive ? '✨ Aboneliğiniz Aktif' : '⚠️ Aboneliğiniz Pasif'}
+                    {isSubscriptionValid ? '✨ Aboneliğiniz Aktif' : '⚠️ Aboneliğiniz Pasif'}
                 </Text>
                 {user.subscriptionEndDate && (
                     <Text style={styles.statusBannerSubText}>Bitiş: {new Date(user.subscriptionEndDate).toLocaleDateString('tr-TR')}</Text>
                 )}
             </View>
-            {!user.subscriptionActive && (
+            {!isSubscriptionValid && (
                 <TouchableOpacity style={styles.bannerActionBtn} onPress={() => navigation.navigate('Subscription')}>
                     <Text style={styles.bannerAction}>Uzat →</Text>
                 </TouchableOpacity>
@@ -94,6 +99,7 @@ const HomeScreen = ({ navigation }) => {
             {renderMenuCard('Yeni Ekspertiz Talebi', '🚗', '#38bdf8', () => navigation.navigate('RequestCreate'), true)}
             {renderMenuCard('Taleplerimi Takip Et', '📋', '#22c55e', () => navigation.navigate('UserRequests'))}
             {renderMenuCard('Rapor Doğrula (QR SCAN)', '🔍', '#f59e0b', () => navigation.navigate('QRScan'))}
+            {renderMenuCard('Bildirimler', '🔔', '#ec4899', () => navigation.navigate('Notifications'))}
             {renderMenuCard('Hesabım / Profil Bilgileri', '👤', '#6366f1', () => navigation.navigate('Profile'), true)}
           </View>
         )}
@@ -104,6 +110,7 @@ const HomeScreen = ({ navigation }) => {
             {renderMenuCard('Talep Havuzuna Gözat', '🔍', '#38bdf8', () => navigation.navigate('AvailableRequests'), true)}
             {renderMenuCard('Aktif İşlerim', '💼', '#22c55e', () => navigation.navigate('UserRequests'))}
             {renderMenuCard('Rapor Doğrula (QR SCAN)', '📱', '#f59e0b', () => navigation.navigate('QRScan'))}
+            {renderMenuCard('Bildirimler', '🔔', '#ec4899', () => navigation.navigate('Notifications'))}
             {renderMenuCard('Abonelik İşlemleri', '💳', '#8b5cf6', () => navigation.navigate('Subscription'), true)}
             {renderMenuCard('Hesabım / Profil Bilgileri', '👤', '#6366f1', () => navigation.navigate('Profile'), true)}
           </View>
@@ -150,9 +157,10 @@ const HomeScreen = ({ navigation }) => {
                 </TouchableOpacity>
             </View>
 
+            {renderMenuCard('Bildirimler', '🔔', '#ec4899', () => navigation.navigate('Notifications'), true)}
             {renderMenuCard('Sistem Raporunu Dışarı Aktar', '📊', '#64748b', async () => {
                 try {
-                    const token = await AsyncStorage.getItem('userToken');
+                    const token = await getFileToken();
                     const url = `${apiClient.defaults.baseURL}/admin/records/export?token=${token}`;
                     Linking.openURL(url);
                 } catch (e) { Alert.alert('Hata', 'Rapor hazırlanamadı.'); }

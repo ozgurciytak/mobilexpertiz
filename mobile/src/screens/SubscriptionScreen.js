@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, SafeAreaView, TouchableOpacity, Alert, ActivityIndicator, TextInput, Platform, Image } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, Alert, ActivityIndicator, Platform, Image } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
@@ -7,20 +7,13 @@ import apiClient from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
 const SubscriptionScreen = ({ navigation }) => {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [fee, setFee] = useState('0');
   const [bankInfo, setBankInfo] = useState({ title: '', iban: '' });
-  const [paymentMethod, setPaymentMethod] = useState('CARD'); // CARD or TRANSFER
-  
-  const [subscriptionStatus, setSubscriptionStatus] = useState(null);
 
-  // Card Info States
-  const [cardHolder, setCardHolder] = useState('');
-  const [cardNumber, setCardNumber] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [cvc, setCvc] = useState('');
+  const [subscriptionStatus, setSubscriptionStatus] = useState(null);
 
   // Receipt Image States
   const [receiptImage, setReceiptImage] = useState(null);
@@ -85,45 +78,27 @@ const SubscriptionScreen = ({ navigation }) => {
   }, []);
 
   const handlePay = async () => {
-    if (paymentMethod === 'CARD') {
-        if (!cardNumber || !expiry || !cvc || !cardHolder) {
-            Alert.alert('Eksik Bilgi', 'Lütfen tüm kart bilgilerini doldurunuz.');
-            return;
-        }
-    } else if (paymentMethod === 'TRANSFER') {
-        if (!receiptImage) {
-            Alert.alert('Eksik Bilgi', 'Havale bildiriminin onaylanabilmesi için lütfen dekont ekleyiniz.');
-            return;
-        }
+    if (!receiptImage) {
+        Alert.alert('Eksik Bilgi', 'Havale bildiriminin onaylanabilmesi için lütfen dekont ekleyiniz.');
+        return;
     }
 
     setSubmitting(true);
     try {
-      let receiptUrl = null;
-      if (paymentMethod === 'TRANSFER' && receiptImage) {
-          receiptUrl = await uploadReceipt(receiptImage);
-      }
+      const receiptUrl = await uploadReceipt(receiptImage);
 
       await apiClient.post('/payments/initiate', {
-          method: paymentMethod,
-          amount: parseFloat(fee),
-          notes: paymentMethod === 'TRANSFER' ? 'Havale Bildirimi' : `Kredi Kartı Ödemesi (${cardHolder})`,
-          receiptUrl,
-          cardNumber: paymentMethod === 'CARD' ? cardNumber : undefined,
-          expiry: paymentMethod === 'CARD' ? expiry : undefined,
-          cvc: paymentMethod === 'CARD' ? cvc : undefined,
-          cardHolder: paymentMethod === 'CARD' ? cardHolder : undefined
+          method: 'TRANSFER',
+          notes: 'Havale Bildirimi',
+          receiptUrl
       });
-      
-      if (paymentMethod === 'CARD') {
-          Alert.alert('Başarılı', 'Ödemeniz alındı ve aboneliğiniz 30 gün uzatıldı. Keyifli kullanımlar!');
-      } else {
-          Alert.alert('Bildirim Alındı', 'Havale bildiriminiz ve dekontunuz Admin onayına gönderildi. Kontrol sonrası süreniz uzatılacaktır.');
-      }
+
+      Alert.alert('Bildirim Alındı', 'Havale bildiriminiz ve dekontunuz Admin onayına gönderildi. Kontrol sonrası süreniz uzatılacaktır.');
+      await refreshUser();
       navigation.goBack();
     } catch (e) {
       console.error('Payment error', e);
-      Alert.alert('Hata', 'İşlem başarısız oldu. Lütfen bilgilerinizi veya dekont yüklemesini kontrol edin.');
+      Alert.alert('Hata', e.response?.data?.error || 'İşlem başarısız oldu. Lütfen bilgilerinizi veya dekont yüklemesini kontrol edin.');
     } finally {
       setSubmitting(false);
     }
@@ -184,69 +159,38 @@ const SubscriptionScreen = ({ navigation }) => {
                 <Text style={styles.packagePrice}>{fee} TL</Text>
             </View>
 
-            <Text style={styles.sectionTitle}>ÖDEME YÖNTEMİ SEÇİN</Text>
-            <View style={styles.methodRow}>
-                <TouchableOpacity 
-                    style={[styles.methodBtn, paymentMethod === 'CARD' && styles.activeMethod]} 
-                    onPress={() => setPaymentMethod('CARD')}
-                >
-                    <Text style={styles.methodIcon}>💳</Text>
-                    <Text style={[styles.methodText, paymentMethod === 'CARD' && styles.activeMethodText]}>Kredi Kartı</Text>
-                </TouchableOpacity>
-                
-                <TouchableOpacity 
-                    style={[styles.methodBtn, paymentMethod === 'TRANSFER' && styles.activeMethod]} 
-                    onPress={() => setPaymentMethod('TRANSFER')}
-                >
-                    <Text style={styles.methodIcon}>🏦</Text>
-                    <Text style={[styles.methodText, paymentMethod === 'TRANSFER' && styles.activeMethodText]}>Havale / EFT</Text>
-                </TouchableOpacity>
+            <Text style={styles.sectionTitle}>ÖDEME YÖNTEMİ</Text>
+            <View style={styles.bankBox}>
+                <Text style={styles.bankLabel}>🏦 Havale / EFT Bilgileri</Text>
+                <View style={styles.bankInfoField}>
+                    <Text style={styles.bankValTitle}>{bankInfo.title}</Text>
+                    <Text style={styles.bankValIban}>{bankInfo.iban}</Text>
+                </View>
+                <Text style={styles.transferHint}>
+                    Aşağıdaki hesaba {fee} TL havale/EFT yaptıktan sonra dekontunuzu ekleyip bildirim gönderiniz. Ödemeniz yönetici onayından sonra aboneliğiniz 30 gün uzatılır.
+                </Text>
             </View>
 
-            {paymentMethod === 'TRANSFER' ? (
-                <View>
-                    <View style={styles.bankBox}>
-                        <Text style={styles.bankLabel}>Banka Havale Bilgileri</Text>
-                        <View style={styles.bankInfoField}>
-                            <Text style={styles.bankValTitle}>{bankInfo.title}</Text>
-                            <Text style={styles.bankValIban}>{bankInfo.iban}</Text>
-                        </View>
+            <View style={styles.receiptBox}>
+                <Text style={styles.bankLabel}>Dekont Ekle</Text>
+                {receiptImage ? (
+                    <View style={styles.receiptPreviewContainer}>
+                        <Image source={{ uri: receiptImage.uri }} style={styles.receiptPreview} />
+                        <TouchableOpacity style={styles.removeReceiptBtn} onPress={removeReceipt}>
+                            <Text style={styles.removeReceiptText}>Kaldır ×</Text>
+                        </TouchableOpacity>
                     </View>
-
-                    <View style={styles.receiptBox}>
-                        <Text style={styles.bankLabel}>Dekont Ekle</Text>
-                        {receiptImage ? (
-                            <View style={styles.receiptPreviewContainer}>
-                                <Image source={{ uri: receiptImage.uri }} style={styles.receiptPreview} />
-                                <TouchableOpacity style={styles.removeReceiptBtn} onPress={removeReceipt}>
-                                    <Text style={styles.removeReceiptText}>Kaldır ×</Text>
-                                </TouchableOpacity>
-                            </View>
-                        ) : (
-                            <TouchableOpacity style={styles.uploadReceiptBtn} onPress={pickReceipt}>
-                                <Text style={styles.uploadReceiptIcon}>📷</Text>
-                                <Text style={styles.uploadReceiptText}>Dekont Fotoğrafı Seç / Yükle</Text>
-                            </TouchableOpacity>
-                        )}
-                    </View>
-                </View>
-            ) : (
-                <View style={styles.cardBox}>
-                    <Text style={styles.bankLabel}>Kart Bilgilerini Giriniz</Text>
-                    <TextInput style={styles.cardInput} placeholder="Kart Üzerindeki İsim" placeholderTextColor="#475569" value={cardHolder} onChangeText={setCardHolder} />
-                    <TextInput style={styles.cardInput} placeholder="Kart Numarası (16 Hane)" placeholderTextColor="#475569" keyboardType="numeric" maxLength={16} value={cardNumber} onChangeText={setCardNumber} />
-                    <View style={{ flexDirection: 'row', gap: 10 }}>
-                        <TextInput style={[styles.cardInput, { flex: 1 }]} placeholder="AA/YY" placeholderTextColor="#475569" maxLength={5} value={expiry} onChangeText={setExpiry} />
-                        <TextInput style={[styles.cardInput, { flex: 1 }]} placeholder="CVC" placeholderTextColor="#475569" keyboardType="numeric" maxLength={3} secureTextEntry value={cvc} onChangeText={setCvc} />
-                    </View>
-                </View>
-            )}
+                ) : (
+                    <TouchableOpacity style={styles.uploadReceiptBtn} onPress={pickReceipt}>
+                        <Text style={styles.uploadReceiptIcon}>📷</Text>
+                        <Text style={styles.uploadReceiptText}>Dekont Fotoğrafı Seç / Yükle</Text>
+                    </TouchableOpacity>
+                )}
+            </View>
 
             <TouchableOpacity style={styles.payBtn} onPress={handlePay} disabled={submitting}>
                 {submitting ? <ActivityIndicator color="#0f172a" /> : (
-                    <Text style={styles.payBtnText}>
-                        {paymentMethod === 'CARD' ? 'Güvenli Ödeme Yap' : 'Havaleyi Yaptım, Bildir'}
-                    </Text>
+                    <Text style={styles.payBtnText}>Havaleyi Yaptım, Bildir</Text>
                 )}
             </TouchableOpacity>
       </KeyboardAwareScrollView>
@@ -314,6 +258,7 @@ const styles = StyleSheet.create({
   bankInfoField: { alignItems: 'center' },
   bankValTitle: { color: '#fff', fontSize: 16, fontWeight: 'bold', textAlign: 'center' },
   bankValIban: { color: '#38bdf8', fontSize: 18, fontWeight: 'bold', marginTop: 10, textAlign: 'center' },
+  transferHint: { color: '#94a3b8', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 16 },
   cardBox: { backgroundColor: '#1e293b', padding: 20, borderRadius: 20, marginBottom: 30, borderWidth: 1, borderColor: '#334155' },
   cardInput: { backgroundColor: '#0f172a', padding: 15, borderRadius: 12, color: '#fff', fontSize: 16, marginBottom: 12, borderWidth: 1, borderColor: '#1e293b' },
   payBtn: { backgroundColor: '#38bdf8', padding: 20, borderRadius: 16, alignItems: 'center', shadowColor: '#38bdf8', shadowOpacity: 0.3, shadowRadius: 10, elevation: 8 },

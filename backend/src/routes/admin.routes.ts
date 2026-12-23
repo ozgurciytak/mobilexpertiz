@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { 
     getAllRecords, 
+    getUserDetail,
     blockUser, 
     deleteUser, 
     editUser, 
@@ -24,6 +25,7 @@ router.use(authorizeRole(['ADMIN']));
 router.get('/records', getAllRecords);
 router.get('/records/export', exportRecordsPDF);
 router.get('/vehicles/search', searchVehicle);
+router.get('/users/:id', getUserDetail);
 router.put('/users/:id/block', blockUser);
 router.put('/users/:id/edit', editUser);
 router.delete('/users/:id', deleteUser);

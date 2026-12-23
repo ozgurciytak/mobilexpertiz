@@ -1,6 +1,15 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 
+const ALLOWED_PUBLIC_SETTINGS = ['subscription_fee', 'bank_title', 'bank_iban'];
+const DEFAULT_SUBSCRIPTION_FEE = 1500;
+
+const getSubscriptionFee = async (): Promise<number> => {
+    const setting = await prisma.systemSetting.findUnique({ where: { key: 'subscription_fee' } });
+    const parsed = parseFloat(setting?.value || '');
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SUBSCRIPTION_FEE;
+};
+
 export const getExpertSubscriptionStatus = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = (req as any).user.userId;
@@ -8,13 +17,17 @@ export const getExpertSubscriptionStatus = async (req: Request, res: Response): 
             where: { id: userId },
             select: { subscriptionActive: true, subscriptionEndDate: true }
         });
-        
-        // Also get system settings for payment info
-        const settings = await prisma.systemSetting.findMany();
-        const settingsMap = settings.reduce((acc: any, s) => {
+
+        const settings = await prisma.systemSetting.findMany({
+            where: { key: { in: ALLOWED_PUBLIC_SETTINGS } }
+        });
+        const settingsMap: Record<string, string> = settings.reduce((acc: Record<string, string>, s) => {
             acc[s.key] = s.value;
             return acc;
         }, {});
+        if (!settingsMap.subscription_fee) {
+            settingsMap.subscription_fee = String(DEFAULT_SUBSCRIPTION_FEE);
+        }
 
         res.json({ status: user, settings: settingsMap });
     } catch (error) {
@@ -22,94 +35,45 @@ export const getExpertSubscriptionStatus = async (req: Request, res: Response): 
     }
 };
 
-const validateCardDetails = (cardNumber?: string, expiry?: string, cvc?: string): boolean => {
-    if (!cardNumber || !expiry || !cvc) return false;
-    const cleanNum = cardNumber.replace(/\D/g, '');
-    if (cleanNum.length !== 16) return false;
-    if (!/^\d{3,4}$/.test(cvc.trim())) return false;
-
-    // Luhn Algoritması kontrolü
-    let sum = 0;
-    let shouldDouble = false;
-    for (let i = cleanNum.length - 1; i >= 0; i--) {
-        let digit = parseInt(cleanNum.charAt(i), 10);
-        if (shouldDouble) {
-            digit *= 2;
-            if (digit > 9) digit -= 9;
-        }
-        sum += digit;
-        shouldDouble = !shouldDouble;
-    }
-    if (sum % 10 !== 0) return false;
-
-    // Son kullanma tarihi kontrolü (AA/YY)
-    const parts = expiry.split('/');
-    if (parts.length !== 2) return false;
-    const month = parseInt(parts[0], 10);
-    const year = parseInt(parts[1].length === 2 ? '20' + parts[1] : parts[1], 10);
-    if (isNaN(month) || isNaN(year) || month < 1 || month > 12) return false;
-    const now = new Date();
-    const expDate = new Date(year, month, 0, 23, 59, 59);
-    if (expDate < now) return false;
-
-    return true;
-};
-
+// Kart ile ödeme entegrasyonu bulunmadığından yalnızca havale/EFT (dekont onaylı) akışı desteklenir.
+// Tutar istemciden alınmaz, sunucudaki abonelik ücreti ayarından belirlenir.
 export const initiatePayment = async (req: Request, res: Response): Promise<void> => {
     try {
-        const userId = (req as any).user.userId;
-        const { method, amount, notes, receiptUrl, cardNumber, expiry, cvc, cardHolder } = req.body;
-
-        const numAmount = parseFloat(amount);
-        if (isNaN(numAmount) || numAmount <= 0) {
-            res.status(400).json({ error: 'Geçersiz ödeme tutarı.' });
+        const { userId, role } = (req as any).user;
+        if (role !== 'EXPERT') {
+            res.status(403).json({ error: 'Yalnızca uzman hesapları abonelik ödemesi başlatabilir.' });
             return;
         }
 
-        if (method === 'CARD') {
-            if (!validateCardDetails(cardNumber, expiry, cvc)) {
-                res.status(400).json({ error: 'Geçersiz kart bilgileri! Lütfen kart numarası, son kullanma tarihi ve CVC kodunu kontrol ediniz.' });
-                return;
-            }
-        } else if (method === 'TRANSFER') {
-            if (!receiptUrl) {
-                res.status(400).json({ error: 'Havale/EFT ödemeleri için dekont görseli zorunludur.' });
-                return;
-            }
-        } else {
-            res.status(400).json({ error: 'Geçersiz ödeme yöntemi.' });
+        const { method, notes, receiptUrl } = req.body;
+
+        if (method !== 'TRANSFER') {
+            res.status(400).json({ error: 'Kart ile ödeme şu anda kullanılamıyor. Lütfen havale/EFT yöntemini kullanınız.' });
             return;
         }
 
-        const authCode = method === 'CARD' ? `POS-${Date.now().toString(36).toUpperCase()}` : null;
+        if (!receiptUrl || typeof receiptUrl !== 'string' || !/^(https?:\/\/|\/uploads\/)/i.test(receiptUrl.trim())) {
+            res.status(400).json({ error: 'Havale/EFT ödemeleri için geçerli bir dekont görseli zorunludur.' });
+            return;
+        }
+
+        const amount = await getSubscriptionFee();
 
         const payment = await prisma.payment.create({
             data: {
                 userId,
-                method, // CARD or TRANSFER
-                amount: numAmount,
-                status: method === 'CARD' ? 'APPROVED' : 'PENDING',
-                notes: notes || (method === 'TRANSFER' ? 'Havale Bildirimi' : `Kredi Kartı Ödemesi (Onay Kodu: ${authCode})`),
-                receiptUrl: receiptUrl || null
+                method: 'TRANSFER',
+                amount,
+                status: 'PENDING',
+                notes: typeof notes === 'string' ? notes.slice(0, 500) : 'Havale Bildirimi',
+                receiptUrl: receiptUrl.trim()
             }
         });
 
-        if (method === 'CARD') {
-            const user = await prisma.user.findUnique({ where: { id: userId } });
-            const newEndDate = user?.subscriptionEndDate && user.subscriptionEndDate > new Date()
-                ? new Date(user.subscriptionEndDate.getTime() + 30 * 24 * 60 * 60 * 1000)
-                : new Date(new Date().getTime() + 30 * 24 * 60 * 60 * 1000);
-
-            await prisma.user.update({
-                where: { id: userId },
-                data: {
-                    subscriptionActive: true,
-                    subscriptionEndDate: newEndDate
-                }
-            });
-        }
-
-        res.status(201).json({ message: 'Success', payment });
+        res.status(201).json({
+            message: 'Ödeme bildiriminiz alındı. Yönetici onayından sonra aboneliğiniz aktive edilecektir.',
+            payment
+        });
     } catch (error) {
         console.error('initiatePayment error', error);
         res.status(500).json({ error: 'Internal server error' });

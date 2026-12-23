@@ -1,35 +1,22 @@
 import { Request, Response } from 'express';
 import multer from 'multer';
 import path from 'path';
-import fs from 'fs';
 import { v2 as cloudinary } from 'cloudinary';
 
-// Configure Cloudinary if environment variables exist
-const isCloudinaryConfigured = Boolean(
+// Cloudinary yapılandırması istek anında ortam değişkenlerinden okunur (serverless ortamda import sırası sorunlarını önler)
+const isCloudinaryConfigured = (): boolean => Boolean(
     process.env.CLOUDINARY_CLOUD_NAME &&
     process.env.CLOUDINARY_API_KEY &&
     process.env.CLOUDINARY_API_SECRET
 );
 
-if (isCloudinaryConfigured) {
+const configureCloudinary = (): void => {
     cloudinary.config({
         cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
         api_key: process.env.CLOUDINARY_API_KEY,
         api_secret: process.env.CLOUDINARY_API_SECRET
     });
-}
-
-// Local upload dir setup (used when Cloudinary is not configured)
-const uploadDir = 'uploads';
-if (!isCloudinaryConfigured && process.env.VERCEL !== '1') {
-    if (!fs.existsSync(uploadDir)) {
-        try {
-            fs.mkdirSync(uploadDir);
-        } catch (e) {
-            console.warn('[Upload] Could not create local uploads directory:', e);
-        }
-    }
-}
+};
 
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf']);
 
@@ -37,7 +24,7 @@ const storage = multer.memoryStorage();
 
 const fileFilter = (req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
     const ext = path.extname(file.originalname).toLowerCase();
-    
+
     // Çift uzantı engelleme (örn: shell.php.jpg)
     const baseName = path.basename(file.originalname, ext);
     if (baseName.includes('.')) {
@@ -55,7 +42,7 @@ const fileFilter = (req: Request, file: Express.Multer.File, cb: multer.FileFilt
     }
 };
 
-export const upload = multer({ 
+export const upload = multer({
     storage: storage,
     fileFilter: fileFilter,
     limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
@@ -73,7 +60,10 @@ const uploadStreamToCloudinary = (file: Express.Multer.File): Promise<string> =>
                     console.error('[Cloudinary Upload Error]', error);
                     return reject(error);
                 }
-                resolve(result?.secure_url || '');
+                if (!result?.secure_url) {
+                    return reject(new Error('Cloudinary yükleme sonucu boş döndü.'));
+                }
+                resolve(result.secure_url);
             }
         );
         stream.end(file.buffer);
@@ -82,35 +72,25 @@ const uploadStreamToCloudinary = (file: Express.Multer.File): Promise<string> =>
 
 export const uploadImages = async (req: Request, res: Response): Promise<void> => {
     try {
+        // Serverless ortamda yerel disk kalıcı olmadığından bulut depolama zorunludur
+        if (!isCloudinaryConfigured()) {
+            res.status(503).json({ error: 'Dosya depolama servisi (Cloudinary) yapılandırılmamış. Lütfen yönetici ile iletişime geçin.' });
+            return;
+        }
+
         if (!req.files || (req.files as Express.Multer.File[]).length === 0) {
             res.status(400).json({ error: 'No files uploaded' });
             return;
         }
 
+        configureCloudinary();
+
         const files = req.files as Express.Multer.File[];
         const fileUrls: string[] = [];
 
-        if (isCloudinaryConfigured) {
-            // Cloudinary CDN Upload
-            for (const file of files) {
-                const url = await uploadStreamToCloudinary(file);
-                fileUrls.push(url);
-            }
-        } else {
-            // Local disk fallback (e.g. offline local development)
-            if (!fs.existsSync(uploadDir)) {
-                fs.mkdirSync(uploadDir, { recursive: true });
-            }
-            for (const file of files) {
-                const rawExt = path.extname(file.originalname).toLowerCase();
-                const safeExt = ALLOWED_EXTENSIONS.has(rawExt) ? rawExt : '.jpg';
-                const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-                const filename = `${file.fieldname}-${uniqueSuffix}${safeExt}`;
-                const filePath = path.join(uploadDir, filename);
-
-                fs.writeFileSync(filePath, file.buffer);
-                fileUrls.push(`/uploads/${filename}`);
-            }
+        for (const file of files) {
+            const url = await uploadStreamToCloudinary(file);
+            fileUrls.push(url);
         }
 
         res.status(200).json({
@@ -119,6 +99,13 @@ export const uploadImages = async (req: Request, res: Response): Promise<void> =
         });
     } catch (error: any) {
         console.error('[Upload Error]', error);
-        res.status(500).json({ error: 'Dosya yükleme başarısız oldu', details: error.message });
+        const isClientError = typeof error?.message === 'string' && (
+            error.message.includes('Çoklu dosya') ||
+            error.message.includes('Yalnızca JPG') ||
+            error.message.includes('Desteklenmeyen')
+        );
+        res.status(isClientError ? 400 : 500).json({
+            error: isClientError ? error.message : 'Dosya yükleme başarısız oldu'
+        });
     }
 };

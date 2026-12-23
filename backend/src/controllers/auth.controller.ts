@@ -1,12 +1,19 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import { prisma } from '../lib/prisma';
-import { generateToken } from '../utils/jwt';
+import { generateToken, generateFileToken } from '../utils/jwt';
 import { validateTcKimlikNo } from '../utils/tcKimlik';
+import { sendPasswordResetEmail } from '../utils/mailer';
+
+const normalizeEmail = (email: string): string => String(email || '').trim().toLowerCase();
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ALLOWED_REGISTER_ROLES = ['USER', 'EXPERT'];
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password, name, phone, tcNo, city, role, taxOffice, taxNumber, companyName } = req.body;
+    const { password, name, phone, tcNo, city, role, taxOffice, taxNumber, companyName } = req.body;
+    const email = normalizeEmail(req.body.email);
+    const requestedRole = role || 'USER';
 
     // Validation
     if (!email || !password || !name || !phone || !city) {
@@ -14,7 +21,23 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    if (role === 'EXPERT') {
+    if (!EMAIL_REGEX.test(email)) {
+      res.status(400).json({ error: 'Lütfen geçerli bir e-posta adresi giriniz.' });
+      return;
+    }
+
+    if (typeof password !== 'string' || password.length < 6) {
+      res.status(400).json({ error: 'Şifre en az 6 karakter olmalıdır.' });
+      return;
+    }
+
+    // Güvenlik: istemci yalnızca USER veya EXPERT olarak kayıt olabilir (ADMIN vb. reddedilir)
+    if (!ALLOWED_REGISTER_ROLES.includes(requestedRole)) {
+      res.status(400).json({ error: 'Geçersiz kayıt rolü.' });
+      return;
+    }
+
+    if (requestedRole === 'EXPERT') {
       if (!taxOffice || !taxNumber || !companyName) {
         res.status(400).json({ error: 'Uzman kayıtlarında Vergi Dairesi, Vergi Numarası ve Firma Ünvanı zorunludur.' });
         return;
@@ -55,25 +78,25 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
     // Create user
     const trialDays = 3;
-    const subscriptionEndDate = role === 'EXPERT' ? new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000) : null;
-    const subscriptionActive = role === 'EXPERT' ? true : false;
+    const subscriptionEndDate = requestedRole === 'EXPERT' ? new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000) : null;
+    const subscriptionActive = requestedRole === 'EXPERT' ? true : false;
 
     const user = await prisma.user.create({
       data: {
         email,
         password: hashedPassword,
-        name,
-        phone,
-        tcNo: tcNo || null,
-        city,
-        taxOffice: taxOffice || null,
-        taxNumber: taxNumber || null,
-        companyName: companyName || null,
-        role: role || 'USER',
-        isApproved: role === 'EXPERT' ? false : true,
+        name: String(name).trim(),
+        phone: String(phone).trim(),
+        tcNo: requestedRole === 'USER' ? tcNo : null,
+        city: String(city).trim(),
+        taxOffice: requestedRole === 'EXPERT' ? taxOffice : null,
+        taxNumber: requestedRole === 'EXPERT' ? taxNumber : null,
+        companyName: requestedRole === 'EXPERT' ? companyName : null,
+        role: requestedRole,
+        isApproved: requestedRole === 'EXPERT' ? false : true,
         subscriptionActive,
         subscriptionEndDate,
-        trialUsed: role === 'EXPERT' ? true : false
+        trialUsed: requestedRole === 'EXPERT' ? true : false
       }
     });
 
@@ -93,7 +116,11 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         subscriptionEndDate: user.subscriptionEndDate
       }
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'P2002') {
+      res.status(409).json({ error: 'Bu e-posta veya TC Kimlik Numarası zaten kullanımda.' });
+      return;
+    }
     console.error('Registration error', error);
     res.status(500).json({ error: 'Internal server error during registration' });
   }
@@ -101,7 +128,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
 export const login = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const email = normalizeEmail(req.body.email);
 
     if (!email || !password) {
       res.status(400).json({ error: 'Email and password are required' });
@@ -137,6 +165,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         id: user.id,
         email: user.email,
         name: user.name,
+        phone: user.phone,
         city: user.city,
         role: user.role,
         isApproved: user.isApproved,
@@ -151,8 +180,20 @@ export const login = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
-// Güvenli şifre sıfırlama kod deposu (email -> { code, expiry })
-const passwordResetStore = new Map<string, { code: string; expiry: number }>();
+// Kısa ömürlü dosya indirme token'ı (PDF/export linkleri için)
+export const getFileToken = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const token = generateFileToken({ userId: req.user.userId, role: req.user.role });
+    res.status(200).json({ token, expiresIn: 300 });
+  } catch (error) {
+    console.error('getFileToken error', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
 
 export const forgotPassword = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -162,24 +203,38 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = normalizeEmail(email);
     const user = await prisma.user.findUnique({ where: { email: cleanEmail } });
-    if (!user) {
+    if (!user || user.isBlocked) {
       // Güvenlik gereği kullanıcının varlığını ifşa etmeden standart mesaj döner
       res.status(200).json({ message: 'Eğer bu e-posta adresi kayıtlıysa, 6 haneli sıfırlama kodu iletildi.' });
       return;
     }
 
-    // 6 haneli doğrulama kodu üret
+    // 6 haneli doğrulama kodu üret ve veritabanında sakla (serverless ortamda kalıcı)
     const code = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiry = Date.now() + 15 * 60 * 1000; // 15 dakika geçerli
+    const expiry = new Date(Date.now() + 15 * 60 * 1000); // 15 dakika geçerli
 
-    passwordResetStore.set(cleanEmail, { code, expiry });
-    console.log(`🔑 [ŞİFRE SIFIRLAMA] ${cleanEmail} için üretilen kod: ${code}`);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        resetCode: await bcrypt.hash(code, 10),
+        resetCodeExpiry: expiry
+      }
+    });
+
+    const isProduction = process.env.NODE_ENV === 'production';
+    let sent = false;
+    if (!isProduction || process.env.RESEND_API_KEY) {
+      sent = await sendPasswordResetEmail(cleanEmail, code);
+    }
+    if (!sent) {
+      console.warn(`[Şifre Sıfırlama] ${cleanEmail} için kod e-posta ile gönderilemedi. RESEND_API_KEY yapılandırıldı mı?`);
+    }
 
     res.status(200).json({
-      message: 'Sıfırlama kodunuz oluşturuldu. Lütfen gelen kodu giriniz.',
-      devCode: process.env.NODE_ENV !== 'production' ? code : undefined
+      message: 'Eğer bu e-posta adresi kayıtlıysa, 6 haneli sıfırlama kodu iletildi.',
+      devCode: !isProduction ? code : undefined
     });
   } catch (error) {
     console.error('forgotPassword error', error);
@@ -195,32 +250,43 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    if (newPassword.length < 6) {
+    if (String(newPassword).length < 6) {
       res.status(400).json({ error: 'Yeni şifre en az 6 karakter olmalıdır.' });
       return;
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    const resetData = passwordResetStore.get(cleanEmail);
+    const cleanEmail = normalizeEmail(email);
+    const user = await prisma.user.findUnique({ where: { email: cleanEmail } });
 
-    if (!resetData || resetData.code !== code.toString().trim()) {
+    if (!user || !user.resetCode || !user.resetCodeExpiry) {
       res.status(400).json({ error: 'Geçersiz veya hatalı doğrulama kodu girdiniz.' });
       return;
     }
 
-    if (Date.now() > resetData.expiry) {
-      passwordResetStore.delete(cleanEmail);
+    if (new Date() > user.resetCodeExpiry) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { resetCode: null, resetCodeExpiry: null }
+      });
       res.status(400).json({ error: 'Doğrulama kodunun 15 dakikalık süresi dolmuş. Lütfen yeni kod isteyin.' });
+      return;
+    }
+
+    const codeMatches = await bcrypt.compare(String(code).trim(), user.resetCode);
+    if (!codeMatches) {
+      res.status(400).json({ error: 'Geçersiz veya hatalı doğrulama kodu girdiniz.' });
       return;
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     await prisma.user.update({
-      where: { email: cleanEmail },
-      data: { password: hashedPassword }
+      where: { id: user.id },
+      data: {
+        password: hashedPassword,
+        resetCode: null,
+        resetCodeExpiry: null
+      }
     });
-
-    passwordResetStore.delete(cleanEmail);
 
     res.status(200).json({ message: 'Şifreniz başarıyla sıfırlandı. Yeni şifrenizle giriş yapabilirsiniz.' });
   } catch (error) {
@@ -228,4 +294,3 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
     res.status(500).json({ error: 'Şifre sıfırlanırken bir hata oluştu.' });
   }
 };
-

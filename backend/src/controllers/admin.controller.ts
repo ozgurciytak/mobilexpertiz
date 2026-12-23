@@ -51,7 +51,8 @@ export const getAllRecords = async (req: Request, res: Response): Promise<void> 
       } : {},
       include: {
         user: { select: { name: true, email: true } },
-        selectedExpert: { select: { name: true, email: true } }
+        selectedExpert: { select: { name: true, email: true } },
+        report: { select: { id: true } }
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -99,11 +100,49 @@ export const blockUser = async (req: Request, res: Response): Promise<void> => {
 
 export const deleteUser = async (req: Request, res: Response): Promise<void> => {
    try {
-     const { id } = req.params;
-     
-     // Note: In a production app, we might want to soft delete or handle relations.
-     // For now, simple delete.
-     await prisma.user.delete({ where: { id: Number(id) } });
+     const userId = Number(req.params.id);
+     if (isNaN(userId)) {
+       res.status(400).json({ error: 'Invalid user ID' });
+       return;
+     }
+
+     const user = await prisma.user.findUnique({ where: { id: userId } });
+     if (!user) {
+       res.status(404).json({ error: 'User not found' });
+       return;
+     }
+
+     // İlişkili kayıtlar transaction içinde sırayla temizlenir (foreign key hatası önlenir)
+     await prisma.$transaction(async (tx) => {
+       await tx.supportMessage.deleteMany({
+         where: { OR: [{ senderId: userId }, { request: { userId } }] }
+       });
+       await tx.supportRequest.deleteMany({ where: { userId } });
+       await tx.review.deleteMany({
+         where: { OR: [{ userId }, { expertId: userId }] }
+       });
+       await tx.payment.deleteMany({ where: { userId } });
+       await tx.quote.deleteMany({ where: { expertId: userId } });
+
+       const userRequests = await tx.expertiseRequest.findMany({
+         where: { userId },
+         select: { id: true }
+       });
+       const requestIds = userRequests.map(r => r.id);
+       if (requestIds.length > 0) {
+         await tx.report.deleteMany({ where: { requestId: { in: requestIds } } });
+         await tx.quote.deleteMany({ where: { requestId: { in: requestIds } } });
+         await tx.review.deleteMany({ where: { requestId: { in: requestIds } } });
+         await tx.expertiseRequest.deleteMany({ where: { id: { in: requestIds } } });
+       }
+
+       await tx.report.deleteMany({ where: { expertId: userId } });
+       await tx.expertiseRequest.updateMany({
+         where: { selectedExpertId: userId },
+         data: { selectedExpertId: null, status: 'PENDING' }
+       });
+       await tx.user.delete({ where: { id: userId } });
+     });
 
      res.status(200).json({ message: 'User deleted successfully' });
    } catch (error) {
@@ -157,19 +196,77 @@ export const renewExpertSubscription = async (req: Request, res: Response): Prom
     }
 };
 
+export const getUserDetail = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = Number(req.params.id);
+        if (isNaN(userId)) {
+            res.status(400).json({ error: 'Invalid user ID' });
+            return;
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                email: true,
+                name: true,
+                phone: true,
+                tcNo: true,
+                city: true,
+                taxOffice: true,
+                taxNumber: true,
+                companyName: true,
+                role: true,
+                isApproved: true,
+                isBlocked: true,
+                blockedAt: true,
+                blockedReason: true,
+                subscriptionActive: true,
+                subscriptionEndDate: true,
+                createdAt: true
+            }
+        });
+
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+        res.status(200).json(user);
+    } catch (error) {
+        console.error('getUserDetail error', error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+};
+
 export const editUser = async (req: Request, res: Response): Promise<void> => {
     try {
         const { id } = req.params;
-        const { name, email, phone, tcNo, taxOffice, taxNumber, companyName, city, password } = req.body;
+        const { name, email, phone, tcNo, taxOffice, taxNumber, companyName, city, password, isApproved } = req.body;
 
-        const updateData: any = { name, email, phone, city };
-        
+        const updateData: any = {};
+        if (name !== undefined) updateData.name = name;
+        if (email !== undefined) updateData.email = String(email).trim().toLowerCase();
+        if (phone !== undefined) updateData.phone = phone;
+        if (city !== undefined) updateData.city = city;
+
         if (tcNo !== undefined) updateData.tcNo = tcNo || null;
         if (taxOffice !== undefined) updateData.taxOffice = taxOffice || null;
         if (taxNumber !== undefined) updateData.taxNumber = taxNumber || null;
         if (companyName !== undefined) updateData.companyName = companyName || null;
+        if (isApproved !== undefined) {
+            if (typeof isApproved !== 'boolean') {
+                res.status(400).json({ error: 'isApproved alanı boolean olmalıdır.' });
+                return;
+            }
+            updateData.isApproved = isApproved;
+        }
 
         if (password) {
+            if (typeof password !== 'string' || password.length < 6) {
+                res.status(400).json({ error: 'Şifre en az 6 karakter olmalıdır.' });
+                return;
+            }
             updateData.password = await bcrypt.hash(password, 10);
         }
 
@@ -182,17 +279,26 @@ export const editUser = async (req: Request, res: Response): Promise<void> => {
                 email: true,
                 phone: true,
                 tcNo: true,
+                city: true,
                 taxOffice: true,
                 taxNumber: true,
                 companyName: true,
-                city: true,
-                role: true
+                role: true,
+                isApproved: true
             }
         });
 
         res.status(200).json({ message: 'User updated successfully', user: updatedUser });
-    } catch (error) {
+    } catch (error: any) {
         console.error('editUser error', error);
+        if (error?.code === 'P2002') {
+            res.status(409).json({ error: 'Bu e-posta veya TC Kimlik Numarası başka bir kullanıcı tarafından kullanılıyor.' });
+            return;
+        }
+        if (error?.code === 'P2025') {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
         res.status(500).json({ error: 'Internal server error' });
     }
 };
@@ -242,7 +348,24 @@ export const getUserPDF = async (req: Request, res: Response): Promise<void> => 
     try {
         const { id } = req.params;
         const user = await prisma.user.findUnique({
-            where: { id: Number(id) }
+            where: { id: Number(id) },
+            select: {
+                id: true,
+                email: true,
+                name: true,
+                phone: true,
+                tcNo: true,
+                city: true,
+                taxOffice: true,
+                taxNumber: true,
+                companyName: true,
+                role: true,
+                isApproved: true,
+                subscriptionActive: true,
+                subscriptionEndDate: true,
+                createdAt: true,
+                updatedAt: true
+            }
         });
 
         if (!user) {
@@ -327,10 +450,31 @@ export const getSystemSettings = async (req: Request, res: Response): Promise<vo
 export const updateSystemSetting = async (req: Request, res: Response): Promise<void> => {
     try {
         const { key, value } = req.body;
+        const allowedKeys = ['subscription_fee', 'bank_title', 'bank_iban'];
+
+        if (!allowedKeys.includes(key)) {
+            res.status(400).json({ error: 'Geçersiz ayar anahtarı.' });
+            return;
+        }
+
+        let cleanValue = String(value ?? '').trim();
+        if (key === 'subscription_fee') {
+            const fee = Number(cleanValue);
+            if (!Number.isFinite(fee) || fee <= 0) {
+                res.status(400).json({ error: 'Abonelik ücreti geçerli bir pozitif sayı olmalıdır.' });
+                return;
+            }
+            cleanValue = String(fee);
+        }
+        if (!cleanValue && key !== 'bank_title') {
+            res.status(400).json({ error: 'Ayar değeri boş olamaz.' });
+            return;
+        }
+
         const setting = await prisma.systemSetting.upsert({
             where: { key },
-            update: { value },
-            create: { key, value }
+            update: { value: cleanValue },
+            create: { key, value: cleanValue }
         });
         res.status(200).json(setting);
     } catch (error) {
@@ -355,6 +499,11 @@ export const approvePayment = async (req: Request, res: Response): Promise<void>
         const { id } = req.params;
         const { status } = req.body; // APPROVED or REJECTED
 
+        if (status !== 'APPROVED' && status !== 'REJECTED') {
+            res.status(400).json({ error: 'Geçersiz ödeme durumu.' });
+            return;
+        }
+
         const payment = await prisma.payment.findUnique({ where: { id: Number(id) } });
         if (!payment) {
             res.status(404).json({ error: 'Payment not found' });
@@ -362,8 +511,22 @@ export const approvePayment = async (req: Request, res: Response): Promise<void>
         }
 
         if (status === 'APPROVED' && payment.status !== 'APPROVED') {
+            if (payment.method === 'TRANSFER') {
+                const feeSetting = await prisma.systemSetting.findUnique({ where: { key: 'subscription_fee' } });
+                const requiredFee = parseFloat(feeSetting?.value || '1500') || 1500;
+                if (!payment.amount || payment.amount < requiredFee) {
+                    res.status(400).json({ error: `Ödeme tutarı (${payment.amount ?? 0} ₺) güncel abonelik ücretinden (${requiredFee} ₺) düşük olduğu için onaylanamaz.` });
+                    return;
+                }
+            }
+
             const user = await prisma.user.findUnique({ where: { id: payment.userId } });
-            const newEndDate = user?.subscriptionEndDate && user.subscriptionEndDate > new Date()
+            if (!user || user.role !== 'EXPERT') {
+                res.status(400).json({ error: 'Ödeme yalnızca uzman hesabı için onaylanabilir.' });
+                return;
+            }
+
+            const newEndDate = user.subscriptionEndDate && user.subscriptionEndDate > new Date()
                 ? new Date(user.subscriptionEndDate.getTime() + 30 * 24 * 60 * 60 * 1000)
                 : new Date(new Date().getTime() + 30 * 24 * 60 * 60 * 1000);
 

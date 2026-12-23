@@ -2,7 +2,12 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import { prisma } from '../lib/prisma';
 import { validateTcKimlikNo } from '../utils/tcKimlik';
-import { registerUserPushToken } from '../services/pushNotification.service';
+
+// Expo push token formatı doğrulaması
+const isValidPushToken = (token: unknown): token is string =>
+  typeof token === 'string' &&
+  (token.startsWith('ExponentPushToken[') || token.startsWith('ExpoPushToken[')) &&
+  token.length <= 255;
 
 export const savePushToken = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -12,8 +17,15 @@ export const savePushToken = async (req: Request, res: Response): Promise<void> 
       res.status(400).json({ error: 'Token is required' });
       return;
     }
+    if (!isValidPushToken(token)) {
+      res.status(400).json({ error: 'Geçersiz push token formatı' });
+      return;
+    }
 
-    registerUserPushToken(userId, token);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { pushToken: token }
+    });
     res.status(200).json({ message: 'Push token başarıyla kaydedildi' });
   } catch (error) {
     console.error('savePushToken error', error);
@@ -70,7 +82,7 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const { name, phone, city, tcNo, password, taxOffice, taxNumber, companyName } = req.body;
+    const { name, phone, city, tcNo, password, currentPassword, taxOffice, taxNumber, companyName } = req.body;
 
     const updateData: any = {};
     if (name !== undefined) updateData.name = name;
@@ -91,6 +103,20 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
     }
 
     if (password) {
+      if (typeof password !== 'string' || password.length < 6) {
+        res.status(400).json({ error: 'Yeni şifre en az 6 karakter olmalıdır.' });
+        return;
+      }
+      // Şifre değişikliği için mevcut şifrenin doğrulanması zorunludur
+      if (!currentPassword || typeof currentPassword !== 'string') {
+        res.status(400).json({ error: 'Şifrenizi değiştirmek için mevcut şifrenizi girmelisiniz.' });
+        return;
+      }
+      const existing = await prisma.user.findUnique({ where: { id: userId }, select: { password: true } });
+      if (!existing || !(await bcrypt.compare(currentPassword, existing.password))) {
+        res.status(400).json({ error: 'Mevcut şifreniz hatalı.' });
+        return;
+      }
       updateData.password = await bcrypt.hash(password, 10);
     }
 
