@@ -40,6 +40,29 @@ enum SupportStatus {
   CLOSED
 }
 
+enum RequestType {
+  PRE
+  DETAILED
+}
+
+enum PaymentPurpose {
+  SUBSCRIPTION
+  PRE_EXPERTISE
+  DETAILED_EXPERTISE
+}
+
+enum BalanceStatus {
+  PENDING
+  PAID
+}
+
+enum DetailedOfferStatus {
+  NONE
+  PROPOSED
+  ACCEPTED
+  REJECTED
+}
+
 model User {
   id                  Int       @id @default(autoincrement())
   email               String    @unique
@@ -62,6 +85,8 @@ model User {
   pushToken           String?
   resetCode           String?
   resetCodeExpiry     DateTime?
+  declarationAcceptedAt DateTime?
+  declarationVersion  String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -74,6 +99,8 @@ model User {
   payments         Payment[]
   supportRequests  SupportRequest[]
   supportMessages  SupportMessage[]
+  balances         ExpertBalance[]
+  notifications    Notification[]
 }
 
 enum PaymentMethod {
@@ -82,16 +109,19 @@ enum PaymentMethod {
 }
 
 model Payment {
-  id            Int           @id @default(autoincrement())
+  id            Int            @id @default(autoincrement())
   userId        Int
-  user          User          @relation(fields: [userId], references: [id])
+  user          User           @relation(fields: [userId], references: [id])
   amount        Float?
-  method        PaymentMethod @default(CARD)
-  status        PaymentStatus @default(PENDING)
-  notes         String?       // For transfer details or admin notes
-  receiptUrl    String?       // New field for bank transfer slip
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  method        PaymentMethod  @default(CARD)
+  status        PaymentStatus  @default(PENDING)
+  purpose       PaymentPurpose @default(SUBSCRIPTION)
+  requestId     Int?
+  request       ExpertiseRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  notes         String?        // For transfer details or admin notes
+  receiptUrl    String?        // New field for bank transfer slip
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 }
 
 model SupportRequest {
@@ -120,14 +150,22 @@ model ExpertiseRequest {
   title            String
   description      String
   vehicleInfo      String? 
+  vehicleUrl       String?       // Araç ilan linki (varsa)
   location         String
   plate            String?       // New field for License Plate
   chassisNumber    String?       // New field for Chassis Number / VIN
   status           RequestStatus @default(PENDING)
+  requestType      RequestType   @default(PRE)
+  price            Float?        // Platform ücreti (ön/detaylı ekspertiz) anlık görüntüsü
+  isPaid           Boolean       @default(false)
+  paidAt           DateTime?
   userId           Int
   user             User          @relation("UserRequests", fields: [userId], references: [id])
   selectedExpertId Int?
   selectedExpert   User?         @relation("ExpertRequests", fields: [selectedExpertId], references: [id])
+  parentRequestId  Int?
+  parentRequest    ExpertiseRequest?  @relation("DetailedFrom", fields: [parentRequestId], references: [id], onDelete: SetNull)
+  detailedRequests ExpertiseRequest[] @relation("DetailedFrom")
   
   isRedirected     Boolean       @default(false)
   redirectedTo     String?       // Location or branch name
@@ -139,6 +177,8 @@ model ExpertiseRequest {
   quotes           Quote[]
   report           Report?
   review           Review?
+  payments         Payment[]
+  balance          ExpertBalance?
 }
 
 model Quote {
@@ -163,8 +203,41 @@ model Report {
   content      String           
   vehicleParts Json?
   documentUrls String?          
+  authorizedName       String?  // Rapor sonunda sağ altta yer alan firma yetkilisi
+  buyerApprovedAt      DateTime?
+  buyerRejectedAt      DateTime?
+  buyerNote            String?
+  detailedOfferStatus  DetailedOfferStatus @default(NONE)
+  detailedOfferNote    String?
+  detailedOfferLink    String?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
+}
+
+model ExpertBalance {
+  id          Int              @id @default(autoincrement())
+  expertId    Int
+  expert      User             @relation(fields: [expertId], references: [id])
+  requestId   Int              @unique
+  request     ExpertiseRequest @relation(fields: [requestId], references: [id])
+  amount      Float            // Ödenecek (anlaşılan) tutar
+  status      BalanceStatus    @default(PENDING)
+  paidAmount  Float?           // Fiilen havale edilen tutar
+  paidAt      DateTime?
+  paymentNote String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  body      String
+  data      Json?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
 }
 
 model Review {

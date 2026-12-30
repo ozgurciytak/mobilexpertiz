@@ -7,8 +7,10 @@ import {
   TouchableOpacity,
   SafeAreaView,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import apiClient from '../api/client';
 import { getStoredNotifications, markAllNotificationsRead } from '../services/notificationService';
 
 const formatTimeAgo = (isoDate) => {
@@ -27,15 +29,26 @@ const formatTimeAgo = (isoDate) => {
 const NotificationsScreen = ({ navigation }) => {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadNotifications = useCallback(async () => {
     setLoading(true);
-    const stored = await getStoredNotifications();
-    setNotifications(stored);
-    setLoading(false);
-    // Ekran açıldığında tüm bildirimleri okundu işaretle
-    const updated = await markAllNotificationsRead();
-    setNotifications(updated);
+    try {
+      const response = await apiClient.get('/notifications');
+      const serverItems = Array.isArray(response.data) ? response.data : [];
+      setNotifications(serverItems);
+      // Ekran açıldığında sunucudaki tüm bildirimleri okundu işaretle
+      apiClient.put('/notifications/read-all').catch(() => {});
+      markAllNotificationsRead().catch(() => {});
+    } catch (error) {
+      console.error('Load notifications error', error);
+      // Sunucuya erişilemezse yerel bildirimlere düş
+      const stored = await getStoredNotifications();
+      setNotifications(stored);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
   useFocusEffect(
@@ -45,34 +58,43 @@ const NotificationsScreen = ({ navigation }) => {
   );
 
   const handlePress = (item) => {
-    const requestId = item?.data?.requestId;
-    if (requestId) {
-      navigation.navigate('RequestDetail', { requestId });
+    const data = item?.data || {};
+    if (data.tab) {
+      navigation.navigate('AdminDashboard', { initialTab: data.tab });
+    } else if (data.requestId) {
+      navigation.navigate('RequestDetail', { requestId: data.requestId });
     }
   };
 
-  const renderItem = ({ item }) => (
-    <TouchableOpacity
-      style={[styles.notificationCard, !item.read && styles.unreadCard]}
-      onPress={() => handlePress(item)}
-      activeOpacity={0.8}
-    >
-      <View style={styles.iconContainer}>
-        <Text style={styles.typeIcon}>🔔</Text>
-      </View>
-      <View style={styles.textContainer}>
-        <View style={styles.row}>
-          <Text style={styles.notifTitle}>{item.title}</Text>
-          <Text style={styles.timeText}>{formatTimeAgo(item.receivedAt)}</Text>
+  const renderItem = ({ item }) => {
+    const data = item?.data || {};
+    const clickable = Boolean(data.requestId || data.tab);
+    return (
+      <TouchableOpacity
+        style={[styles.notificationCard, !item.read && styles.unreadCard]}
+        onPress={() => handlePress(item)}
+        activeOpacity={clickable ? 0.8 : 1}
+        disabled={!clickable}
+      >
+        <View style={styles.iconContainer}>
+          <Text style={styles.typeIcon}>🔔</Text>
         </View>
-        <Text style={styles.messageText}>{item.body}</Text>
-        {item?.data?.requestId ? (
-          <Text style={styles.detailHint}>Detayı görüntülemek için dokunun →</Text>
-        ) : null}
-      </View>
-      {!item.read && <View style={styles.unreadDot} />}
-    </TouchableOpacity>
-  );
+        <View style={styles.textContainer}>
+          <View style={styles.row}>
+            <Text style={styles.notifTitle}>{item.title}</Text>
+            <Text style={styles.timeText}>{formatTimeAgo(item.createdAt || item.receivedAt)}</Text>
+          </View>
+          <Text style={styles.messageText}>{item.body}</Text>
+          {data.tab ? (
+            <Text style={styles.detailHint}>Yönetim panelinde görüntülemek için dokunun →</Text>
+          ) : data.requestId ? (
+            <Text style={styles.detailHint}>Detayı görüntülemek için dokunun →</Text>
+          ) : null}
+        </View>
+        {!item.read && <View style={styles.unreadDot} />}
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -88,9 +110,16 @@ const NotificationsScreen = ({ navigation }) => {
       ) : (
         <FlatList
           data={notifications}
-          keyExtractor={(item) => String(item.id)}
+          keyExtractor={(item, index) => String(item.id ?? index)}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => { setRefreshing(true); loadNotifications(); }}
+              tintColor="#38bdf8"
+            />
+          }
           ListEmptyComponent={
             <Text style={styles.emptyText}>Henüz bildiriminiz yok.</Text>
           }

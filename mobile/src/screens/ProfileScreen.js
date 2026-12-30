@@ -41,6 +41,11 @@ const ProfileScreen = ({ navigation }) => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
+  // Expert rating & reviews
+  const [reviews, setReviews] = useState([]);
+  const [ratingAvg, setRatingAvg] = useState(null);
+  const [ratingCount, setRatingCount] = useState(0);
+
   const fetchProfile = async () => {
     try {
       const response = await apiClient.get('/users/profile');
@@ -53,6 +58,17 @@ const ProfileScreen = ({ navigation }) => {
       setTaxOffice(data.taxOffice || '');
       setTaxNumber(data.taxNumber || '');
       setCompanyName(data.companyName || '');
+
+      if (data.role === 'EXPERT') {
+        setRatingAvg(data.ratingAvg ?? null);
+        setRatingCount(Number(data.ratingCount) || 0);
+        try {
+          const reviewRes = await apiClient.get(`/reviews/expert/${data.id}`);
+          setReviews(Array.isArray(reviewRes.data) ? reviewRes.data : []);
+        } catch (reviewError) {
+          console.error('Fetch expert reviews error', reviewError);
+        }
+      }
     } catch (error) {
       console.error('Fetch profile error', error);
       Alert.alert('Hata', 'Profil bilgileri yüklenemedi.');
@@ -310,6 +326,44 @@ const ProfileScreen = ({ navigation }) => {
             )}
           </View>
 
+          {user?.role === 'EXPERT' && (
+            <View style={styles.formCard}>
+              <Text style={styles.sectionTitle}>⭐ Değerlendirmelerim</Text>
+              {ratingCount > 0 && ratingAvg !== null ? (
+                <View style={styles.ratingSummaryRow}>
+                  <Text style={styles.ratingSummaryStars}>
+                    {'★'.repeat(Math.min(5, Math.max(1, Math.round(Number(ratingAvg)))))}
+                    {'☆'.repeat(5 - Math.min(5, Math.max(1, Math.round(Number(ratingAvg)))))}
+                  </Text>
+                  <Text style={styles.ratingSummaryValue}>{Number(ratingAvg).toFixed(1)} / 5</Text>
+                  <Text style={styles.ratingSummaryCount}>({ratingCount} değerlendirme)</Text>
+                </View>
+              ) : (
+                <Text style={styles.reviewEmpty}>
+                  Henüz değerlendirme yok. Tamamlanan taleplerinizin ardından alıcılar firmanızı 1–5 yıldızla değerlendirir.
+                </Text>
+              )}
+              {reviews.map((review) => {
+                const r = Math.min(5, Math.max(0, Number(review.rating) || 0));
+                return (
+                  <View key={review.id} style={styles.reviewItem}>
+                    <View style={styles.reviewHeader}>
+                      <Text style={styles.reviewStars}>
+                        {'★'.repeat(r)}{'☆'.repeat(5 - r)}
+                      </Text>
+                      <Text style={styles.reviewDate}>
+                        {review.createdAt ? new Date(review.createdAt).toLocaleDateString('tr-TR') : ''}
+                      </Text>
+                    </View>
+                    <Text style={styles.reviewRequestTitle}>{review.request?.title || 'Ekspertiz talebi'}</Text>
+                    {review.comment ? <Text style={styles.reviewComment}>{review.comment}</Text> : null}
+                    <Text style={styles.reviewBy}>— {review.user?.name || 'Alıcı'}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
           <View style={styles.formCard}>
             <Text style={styles.sectionTitle}>Şifre Değiştir</Text>
             <Text style={styles.helperText}>Şifrenizi değiştirmek istemiyorsanız bu alanı boş bırakabilirsiniz.</Text>
@@ -461,6 +515,71 @@ const styles = StyleSheet.create({
   disabledInput: {
     opacity: 0.5,
     backgroundColor: '#1e293b',
+  },
+  ratingSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    marginBottom: 16,
+  },
+  ratingSummaryStars: {
+    color: '#eab308',
+    fontSize: 20,
+    marginRight: 8,
+  },
+  ratingSummaryValue: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginRight: 6,
+  },
+  ratingSummaryCount: {
+    color: '#94a3b8',
+    fontSize: 13,
+  },
+  reviewEmpty: {
+    color: '#94a3b8',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  reviewItem: {
+    backgroundColor: '#0f172a',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  reviewHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  reviewStars: {
+    color: '#eab308',
+    fontSize: 16,
+  },
+  reviewDate: {
+    color: '#64748b',
+    fontSize: 12,
+  },
+  reviewRequestTitle: {
+    color: '#38bdf8',
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  reviewComment: {
+    color: '#e2e8f0',
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 6,
+  },
+  reviewBy: {
+    color: '#94a3b8',
+    fontSize: 12,
+    fontStyle: 'italic',
   },
   saveButton: {
     backgroundColor: '#38bdf8',

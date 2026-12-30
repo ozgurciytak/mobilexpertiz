@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { generateToken, generateFileToken } from '../utils/jwt';
 import { validateTcKimlikNo } from '../utils/tcKimlik';
 import { sendPasswordResetEmail } from '../utils/mailer';
+import { getDeclarationVersion } from '../utils/declarations';
 
 const normalizeEmail = (email: string): string => String(email || '').trim().toLowerCase();
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -11,13 +12,18 @@ const ALLOWED_REGISTER_ROLES = ['USER', 'EXPERT'];
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { password, name, phone, tcNo, city, role, taxOffice, taxNumber, companyName } = req.body;
+    const { password, name, phone, tcNo, city, role, taxOffice, taxNumber, companyName, acceptedDeclaration } = req.body;
     const email = normalizeEmail(req.body.email);
     const requestedRole = role || 'USER';
 
     // Validation
     if (!email || !password || !name || !phone || !city) {
       res.status(400).json({ error: 'Email, şifre, ad, telefon ve il alanları zorunludur.' });
+      return;
+    }
+
+    if (acceptedDeclaration !== true) {
+      res.status(400).json({ error: 'Kayıt olabilmek için Kabul ve Beyan Formu\'nu okuyup onaylamanız zorunludur.' });
       return;
     }
 
@@ -80,6 +86,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     const trialDays = 3;
     const subscriptionEndDate = requestedRole === 'EXPERT' ? new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000) : null;
     const subscriptionActive = requestedRole === 'EXPERT' ? true : false;
+    const declarationVersion = await getDeclarationVersion();
 
     const user = await prisma.user.create({
       data: {
@@ -96,7 +103,9 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         isApproved: requestedRole === 'EXPERT' ? false : true,
         subscriptionActive,
         subscriptionEndDate,
-        trialUsed: requestedRole === 'EXPERT' ? true : false
+        trialUsed: requestedRole === 'EXPERT' ? true : false,
+        declarationAcceptedAt: new Date(),
+        declarationVersion
       }
     });
 
@@ -113,7 +122,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         role: user.role,
         isApproved: user.isApproved,
         subscriptionActive: user.subscriptionActive,
-        subscriptionEndDate: user.subscriptionEndDate
+        subscriptionEndDate: user.subscriptionEndDate,
+        companyName: user.companyName
       }
     });
   } catch (error: any) {

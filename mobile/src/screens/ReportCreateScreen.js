@@ -10,33 +10,100 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
-  Image
+  Image,
+  Linking
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import * as ImagePicker from 'expo-image-picker';
 import apiClient from '../api/client';
+import { useAuth } from '../context/AuthContext';
+
+const PRE_VISIBLE_PARTS = [
+  'Ön Kaput', 'Tavan', 'Bagaj Kapağı',
+  'Sol Ön Çamurluk', 'Sol Ön Kapı', 'Sol Arka Kapı', 'Sol Arka Çamurluk',
+  'Sağ Ön Çamurluk', 'Sağ Ön Kapı', 'Sağ Arka Kapı', 'Sağ Arka Çamurluk',
+  'Ön Tampon', 'Arka Tampon'
+];
+
+const VISIBLE_PART_TICKS = [
+  { key: 'painted', label: 'Boyalı', color: '#f59e0b' },
+  { key: 'changed', label: 'Değişen', color: '#ef4444' },
+];
+
+const VEHICLE_PARTS_LIST = [
+  'Ön Kaput', 'Tavan', 'Bagaj Kapağı',
+  'Sol Ön Çamurluk', 'Sol Ön Kapı', 'Sol Arka Kapı', 'Sol Arka Çamurluk',
+  'Sağ Ön Çamurluk', 'Sağ Ön Kapı', 'Sağ Arka Kapı', 'Sağ Arka Çamurluk',
+  'Ön Tampon', 'Arka Tampon'
+];
+
+const PART_STATUSES = ['Orijinal', 'Değişen', 'Boyalı', 'Lokal Boyalı'];
+
+const parseDocUrls = (raw) =>
+  typeof raw === 'string'
+    ? raw.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+
+const buildInitialParts = (rawParts, detailed) => {
+  const result = {};
+  if (!rawParts || typeof rawParts !== 'object') return result;
+  VEHICLE_PARTS_LIST.forEach((part) => {
+    const saved = rawParts[part];
+    if (!saved) return;
+    if (detailed) {
+      result[part] = {
+        status: saved.status || null,
+        notes: saved.notes || '',
+        image: saved.imageUrl ? { uri: saved.imageUrl, isRemote: true } : null,
+      };
+    } else {
+      const status = String(saved.status || '');
+      result[part] = {
+        painted: status.includes('Boyalı'),
+        changed: status.includes('Değişen'),
+      };
+    }
+  });
+  return result;
+};
 
 const ReportCreateScreen = ({ route, navigation }) => {
-  const { requestId, requestTitle } = route.params;
-  const [content, setContent] = useState('');
+  const { requestId, requestTitle, requestType, vehicleInfo, vehicleUrl, description, companyName, editReport } = route.params;
+  const { user } = useAuth();
+  const isDetailed = requestType === 'DETAILED';
+  const isEdit = Boolean(editReport);
+  const firmTitle = companyName || user?.companyName || 'Firma Ünvanı';
+  const [content, setContent] = useState(editReport?.content || '');
   const [documentUrl, setDocumentUrl] = useState('');
   const [images, setImages] = useState([]);
+  const [existingDocs, setExistingDocs] = useState(() => parseDocUrls(editReport?.documentUrls));
   const [submitting, setSubmitting] = useState(false);
+  const [authorizedName, setAuthorizedName] = useState(editReport?.authorizedName || user?.name || '');
+  const [detailedOfferNote, setDetailedOfferNote] = useState(editReport?.detailedOfferNote || '');
+  const [detailedOfferLink, setDetailedOfferLink] = useState(editReport?.detailedOfferLink || '');
 
-  // New state for vehicle parts
-  const [vehicleParts, setVehicleParts] = useState({});
-  const [isRedirecting, setIsRedirecting] = useState(Boolean(route.params?.initialRedirect));
-  const [redirectedTo, setRedirectedTo] = useState('');
-  const [redirectReason, setRedirectReason] = useState('');
+  // Sadece detaylı ekspertiz raporunda kullanılan parça durumları
+  const [vehicleParts, setVehicleParts] = useState(() =>
+    isDetailed ? buildInitialParts(editReport?.vehicleParts, true) : {}
+  );
+  // Ön ekspertiz raporunda yalnızca görünen kaporta parçaları için basit işaretleme
+  const [visibleParts, setVisibleParts] = useState(() =>
+    !isDetailed ? buildInitialParts(editReport?.vehicleParts, false) : {}
+  );
 
-  const VEHICLE_PARTS_LIST = [
-    'Ön Kaput', 'Tavan', 'Bagaj Kapağı', 
-    'Sol Ön Çamurluk', 'Sol Ön Kapı', 'Sol Arka Kapı', 'Sol Arka Çamurluk',
-    'Sağ Ön Çamurluk', 'Sağ Ön Kapı', 'Sağ Arka Kapı', 'Sağ Arka Çamurluk',
-    'Ön Tampon', 'Arka Tampon'
-  ];
+  const removeExistingDoc = (url) => {
+    setExistingDocs((prev) => prev.filter((item) => item !== url));
+  };
 
-  const PART_STATUSES = ['Orijinal', 'Değişen', 'Boyalı', 'Lokal Boyalı'];
+  const toggleVisiblePart = (partName, key) => {
+    setVisibleParts(prev => ({
+      ...prev,
+      [partName]: {
+        ...prev[partName],
+        [key]: !prev[partName]?.[key]
+      }
+    }));
+  };
 
   const handlePartStatusSelect = (partName, status) => {
     setVehicleParts(prev => ({
@@ -98,6 +165,17 @@ const ReportCreateScreen = ({ route, navigation }) => {
     }
   };
 
+  const pickCameraImage = async () => {
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.8,
+    });
+
+    if (!result.canceled) {
+      setImages([...images, ...result.assets]);
+    }
+  };
+
   const removeImage = (index) => {
     const newImages = [...images];
     newImages.splice(index, 1);
@@ -131,27 +209,31 @@ const ReportCreateScreen = ({ route, navigation }) => {
       }
     }
 
-    // 2. Upload Part Specific Images
-    for (const part of Object.keys(vehicleParts)) {
-      const partData = vehicleParts[part];
-      if (partData.image) {
-        const formData = new FormData();
-        const fileType = (partData.image.uri.split('.').pop() || 'jpg').toLowerCase();
-        const mimeType = fileType === 'jpg' ? 'jpeg' : fileType;
-        formData.append('images', {
-          uri: Platform.OS === 'ios' ? partData.image.uri.replace('file://', '') : partData.image.uri,
-          name: `part_${part.replace(/\s/g, '_')}.${fileType}`,
-          type: `image/${mimeType}`,
-        });
-
-        try {
-          const response = await apiClient.post('/upload', formData, {
-            headers: { 'Content-Type': 'multipart/form-data' },
+    // 2. Upload Part Specific Images (yalnızca detaylı ekspertiz raporunda)
+    if (isDetailed) {
+      for (const part of Object.keys(vehicleParts)) {
+        const partData = vehicleParts[part];
+        if (partData.image?.isRemote) {
+          urlsMap.parts[part] = partData.image.uri;
+        } else if (partData.image) {
+          const formData = new FormData();
+          const fileType = (partData.image.uri.split('.').pop() || 'jpg').toLowerCase();
+          const mimeType = fileType === 'jpg' ? 'jpeg' : fileType;
+          formData.append('images', {
+            uri: Platform.OS === 'ios' ? partData.image.uri.replace('file://', '') : partData.image.uri,
+            name: `part_${part.replace(/\s/g, '_')}.${fileType}`,
+            type: `image/${mimeType}`,
           });
-          urlsMap.parts[part] = response.data.urls?.[0] || null;
-        } catch (e) {
-          console.error(`Part upload error: ${part}`, e);
-          urlsMap.failedCount += 1;
+
+          try {
+            const response = await apiClient.post('/upload', formData, {
+              headers: { 'Content-Type': 'multipart/form-data' },
+            });
+            urlsMap.parts[part] = response.data.urls?.[0] || null;
+          } catch (e) {
+            console.error(`Part upload error: ${part}`, e);
+            urlsMap.failedCount += 1;
+          }
         }
       }
     }
@@ -160,13 +242,12 @@ const ReportCreateScreen = ({ route, navigation }) => {
   };
 
   const handleSubmit = async () => {
-    if (!content.trim() && !isRedirecting) {
-      Alert.alert('Hata', 'Lütfen rapor içeriğini doldurun veya yönlendirme yapın.');
+    if (!authorizedName.trim()) {
+      Alert.alert('Hata', 'Lütfen rapor sonunda yer alacak firma yetkilisinin adını girin.');
       return;
     }
-
-    if (isRedirecting && !redirectedTo.trim()) {
-      Alert.alert('Hata', 'Lütfen yönlendirilecek yeri belirtin.');
+    if (!content.trim()) {
+      Alert.alert('Hata', 'Lütfen rapor içeriğini doldurun.');
       return;
     }
 
@@ -182,38 +263,59 @@ const ReportCreateScreen = ({ route, navigation }) => {
         return;
       }
       
-      const allLinks = [];
+      const allLinks = [...existingDocs];
       if (documentUrl) allLinks.push(documentUrl);
       uploadedGeneralUrls.forEach(url => allLinks.push(url));
       
       const documentUrlString = allLinks.join(', ');
 
       const finalVehicleParts = {};
-      Object.keys(vehicleParts).forEach(part => {
-        finalVehicleParts[part] = {
-          status: vehicleParts[part].status,
-          notes: vehicleParts[part].notes || '',
-          imageUrl: uploadedPartUrls[part] || null
-        };
-      });
+      if (isDetailed) {
+        Object.keys(vehicleParts).forEach(part => {
+          finalVehicleParts[part] = {
+            status: vehicleParts[part].status,
+            notes: vehicleParts[part].notes || '',
+            imageUrl: uploadedPartUrls[part] || null
+          };
+        });
+      } else {
+        PRE_VISIBLE_PARTS.forEach(part => {
+          const marks = visibleParts[part] || {};
+          const statuses = [];
+          if (marks.painted) statuses.push('Boyalı');
+          if (marks.changed) statuses.push('Değişen');
+          if (statuses.length > 0) {
+            finalVehicleParts[part] = { status: statuses.join(' + '), notes: '' };
+          }
+        });
+      }
 
-      // Rapor ve (varsa) yönlendirme tek istekte atomik olarak oluşturulur
-      await apiClient.post('/reports', {
-        requestId,
+      const payload = {
         content,
         documentUrls: documentUrlString || null,
         vehicleParts: Object.keys(finalVehicleParts).length > 0 ? finalVehicleParts : null,
-        ...(isRedirecting
-          ? {
-              redirectedTo: redirectedTo.trim(),
-              redirectReason: redirectReason.trim() || 'Detaylı ekspertiz gerekliliği.'
-            }
-          : {})
-      });
-      
-      Alert.alert('Başarılı', isRedirecting ? 'İşlem başarıyla yönlendirildi.' : 'Ekspertiz raporu başarıyla sisteme yüklendi ve işlem tamamlandı.', [
-        { text: 'Tamam', onPress: () => navigation.navigate('Home') }
-      ]);
+        authorizedName: authorizedName.trim(),
+        detailedOfferNote: isDetailed ? '' : detailedOfferNote.trim(),
+        detailedOfferLink: isDetailed ? '' : detailedOfferLink.trim(),
+      };
+
+      if (isEdit) {
+        await apiClient.put(`/reports/${editReport.id}`, payload);
+        Alert.alert(
+          'Rapor Güncellendi',
+          `${isDetailed ? 'Detaylı ekspertiz raporunuz' : 'Ön ekspertiz raporunuz'} güncellendi ve alıcıya tekrar incelemesi için gönderildi.`,
+          [{ text: 'Tamam', onPress: () => navigation.goBack() }]
+        );
+        return;
+      }
+
+      await apiClient.post('/reports', { requestId, ...payload });
+
+      Alert.alert(
+        'Başarılı',
+        `${isDetailed ? 'Detaylı ekspertiz raporunuz' : 'Ön ekspertiz raporunuz'} ${firmTitle} başlığıyla sisteme yüklendi ve araç sahibine bildirildi.`,
+        [{ text: 'Tamam', onPress: () => navigation.navigate('Home') }]
+      );
     } catch (error) {
       console.error('Report creation error', error);
       Alert.alert('Hata', error.response?.data?.error || error.message || 'Rapor gönderilirken bir hata oluştu.');
@@ -233,7 +335,11 @@ const ReportCreateScreen = ({ route, navigation }) => {
             <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
               <Text style={styles.backText}>← Geri</Text>
             </TouchableOpacity>
-            <Text style={styles.headerTitle}>Rapor Hazırla</Text>
+            <Text style={styles.headerTitle}>
+              {isEdit
+                ? (isDetailed ? 'Detaylı Raporu Düzenle' : 'Ön Ekspertiz Raporunu Düzenle')
+                : (isDetailed ? 'Detaylı Rapor Hazırla' : 'Ön Ekspertiz Raporu Hazırla')}
+            </Text>
             <TouchableOpacity 
               onPress={handleSubmit} 
               style={[styles.headerSaveButton, submitting && { opacity: 0.5 }]}
@@ -241,6 +347,16 @@ const ReportCreateScreen = ({ route, navigation }) => {
             >
               <Text style={styles.headerSaveText}>KAYDET</Text>
             </TouchableOpacity>
+          </View>
+
+          <View style={styles.letterheadBox}>
+            <Text style={styles.letterheadLabel}>RAPOR ANTETİ (FİRMA BAŞLIĞI)</Text>
+            <Text style={styles.letterheadFirm}>{firmTitle}</Text>
+            <View style={styles.letterheadDivider} />
+            <Text style={styles.letterheadReportTitle}>{isDetailed ? 'Detaylı Ekspertiz Raporu' : 'Ön Ekspertiz Raporu'}</Text>
+            <Text style={styles.letterheadHint}>
+              Rapordaki tüm yazılar {firmTitle} başlığıyla düzenlenecek; rapor sonunda firma yetkilisinin adı sağ altta yer alacaktır.
+            </Text>
           </View>
 
           <View style={styles.sourceInfo}>
@@ -258,9 +374,69 @@ const ReportCreateScreen = ({ route, navigation }) => {
                 <Text style={styles.sourceDetailValue}>{route.params.chassisNumber}</Text>
               </View>
             )}
+            {vehicleInfo ? (
+              <View style={styles.sourceDetailRow}>
+                <Text style={styles.sourceDetailLabel}>Araç Bilgisi: </Text>
+                <Text style={styles.sourceDetailValue}>{vehicleInfo}</Text>
+              </View>
+            ) : null}
+            {description ? (
+              <View style={styles.sourceDetailRow}>
+                <Text style={styles.sourceDetailLabel}>Not: </Text>
+                <Text style={styles.sourceDetailValue}>{description}</Text>
+              </View>
+            ) : null}
+            {vehicleUrl ? (
+              <TouchableOpacity
+                style={styles.linkButton}
+                onPress={() => Linking.openURL(vehicleUrl).catch(() => Alert.alert('Hata', 'İlan linki açılamadı.'))}
+              >
+                <Text style={styles.linkButtonText}>🔗 İlan Linkini Aç (Raporu linke göre hazırlayın)</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           <View style={styles.form}>
+            {!isDetailed && (
+              <>
+                <Text style={styles.label}>Görünen Yerler — Kaporta Kontrolü</Text>
+                <Text style={styles.helperText}>
+                  Yalnızca ilan linkinden ve yazıdan görülebilen dış kaporta parçaları içindir. Motor, mekanik veya sökülmeden anlaşılamayacak detaylar bu bölümde yer almaz; bunlar detaylı ekspertiz kapsamındadır. Gördüğünüz durumun yanındaki kutuyu işaretleyin.
+                </Text>
+                <View style={styles.partsContainer}>
+                  {PRE_VISIBLE_PARTS.map((part) => (
+                    <View key={part} style={styles.visiblePartRow}>
+                      <Text style={styles.visiblePartName}>{part}</Text>
+                      <View style={styles.visiblePartChecks}>
+                        {VISIBLE_PART_TICKS.map((tick) => {
+                          const isChecked = Boolean(visibleParts[part]?.[tick.key]);
+                          return (
+                            <TouchableOpacity
+                              key={tick.key}
+                              style={[
+                                styles.visibleCheck,
+                                isChecked && { backgroundColor: tick.color, borderColor: tick.color },
+                              ]}
+                              onPress={() => toggleVisiblePart(part, tick.key)}
+                            >
+                              <Text style={[styles.visibleCheckBox, isChecked && styles.visibleCheckBoxActive]}>
+                                {isChecked ? '✓' : ''}
+                              </Text>
+                              <Text style={[styles.visibleCheckText, isChecked && styles.visibleCheckTextActive]}>
+                                {tick.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </>
+            )}
+
+            {isDetailed && (
+              <>
             <Text style={styles.label}>Araç Parça Durumları (Orijinal / Değişen Seçimi)</Text>
             <View style={styles.partsContainer}>
               {VEHICLE_PARTS_LIST.map((part) => (
@@ -321,43 +497,45 @@ const ReportCreateScreen = ({ route, navigation }) => {
                 </View>
               ))}
             </View>
+              </>
+            )}
 
-            <View style={styles.redirectSection}>
-              <View style={styles.redirectHeader}>
-                <Text style={styles.label}>Detaylı Ekspertiz Yönlendirmesi</Text>
-                <TouchableOpacity 
-                  style={[styles.toggleButton, isRedirecting && styles.toggleButtonActive]}
-                  onPress={() => setIsRedirecting(!isRedirecting)}
-                >
-                  <View style={[styles.toggleDot, isRedirecting && styles.toggleDotActive]} />
-                </TouchableOpacity>
-              </View>
-              <Text style={styles.helperText}>Daha detaylı bakım veya kurumsal ekspertiz gerekiyorsa aktif edin.</Text>
-              
-              {isRedirecting && (
-                <View style={styles.redirectForm}>
-                  <Text style={styles.subLabel}>Yönlendirilecek Firma / Şube</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Örn: X Kurumsal Ekspertiz, Merkez Şube"
-                    placeholderTextColor="#999"
-                    value={redirectedTo}
-                    onChangeText={setRedirectedTo}
-                  />
-                  <Text style={styles.subLabel}>Yönlendirme Nedeni (Opsiyonel)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Örn: Motor detaylı analiz, şase kontrolü vb."
-                    placeholderTextColor="#999"
-                    value={redirectReason}
-                    onChangeText={setRedirectReason}
-                  />
-                </View>
-              )}
-            </View>
+            <Text style={styles.label}>Genel Ekspertiz Görüşü</Text>
+            {!isDetailed && (
+              <Text style={styles.helperText}>
+                İlan linki ve yazıdaki bilgilere göre yaptığınız incelemenin sonuçlarını buraya yazın.
+              </Text>
+            )}
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder={isDetailed
+                ? 'Aracın motor, kaporta, şase ve diğer aksamları hakkındaki detaylı son görüşlerinizi buraya yazın...'
+                : 'İlan linki ve yazıdaki bilgilere göre yaptığınız ön incelemenin sonuçlarını buraya yazın...'}
+              placeholderTextColor="#999"
+              value={content}
+              onChangeText={setContent}
+              multiline
+              numberOfLines={6}
+            />
 
-            <Text style={styles.label}>Fotoğraflar</Text>
+            <Text style={styles.label}>{isDetailed ? 'Rapor Fotoğrafları (İsteğe Bağlı)' : 'Rapor Resimleri (İsteğe Bağlı)'}</Text>
+            <Text style={styles.helperText}>
+              {isDetailed
+                ? 'İstediğiniz kadar fotoğraf ekleyebilirsiniz. Eklediğiniz fotoğraflar raporda yer alır.'
+                : 'İlan linkine ve yazıya göre baktığınız araca dair istediğiniz kadar resim ekleyebilirsiniz. Eklediğiniz resimler raporda yer alır.'}
+            </Text>
             <View style={styles.imageGallery}>
+              {existingDocs.map((url, index) => (
+                <View key={`existing-${index}`} style={styles.imageWrapper}>
+                  <Image source={{ uri: url }} style={styles.previewImage} />
+                  <TouchableOpacity 
+                    style={styles.removeIcon} 
+                    onPress={() => removeExistingDoc(url)}
+                  >
+                    <Text style={styles.removeIconText}>×</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
               {images.map((img, index) => (
                 <View key={index} style={styles.imageWrapper}>
                   <Image source={{ uri: img.uri }} style={styles.previewImage} />
@@ -371,32 +549,76 @@ const ReportCreateScreen = ({ route, navigation }) => {
               ))}
               <TouchableOpacity style={styles.addImageButton} onPress={pickImage}>
                 <Text style={styles.addImageText}>+</Text>
-                <Text style={styles.addImageSubtext}>Ekle</Text>
+                <Text style={styles.addImageSubtext}>Galeriden Ekle</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.addImageButton, styles.addCameraButton]} onPress={pickCameraImage}>
+                <Text style={styles.addImageText}>📷</Text>
+                <Text style={styles.addImageSubtext}>Fotoğraf Çek</Text>
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.label}>Ek Döküman Bağlantıları (Opsiyonel)</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Örn: Google Drive veya Dropbox linki"
-              placeholderTextColor="#999"
-              value={documentUrl}
-              onChangeText={setDocumentUrl}
-            />
+            {isDetailed && (
+              <>
+                <Text style={styles.label}>Ek Döküman Bağlantıları (Opsiyonel)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Örn: Google Drive veya Dropbox linki"
+                  placeholderTextColor="#999"
+                  value={documentUrl}
+                  onChangeText={setDocumentUrl}
+                />
+              </>
+            )}
 
-            <Text style={styles.label}>Genel Ekspertiz Görüşü</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              placeholder="Aracın motor, kaporta, şase ve diğer aksamları hakkındaki detaylı son görüşlerinizi buraya yazın..."
-              placeholderTextColor="#999"
-              value={content}
-              onChangeText={setContent}
-              multiline
-              numberOfLines={6}
-            />
+            {!isDetailed && (
+              <View style={styles.offerSection}>
+                <Text style={styles.label}>Detaylı Ekspertiz Önerisi (Opsiyonel)</Text>
+                <Text style={styles.helperText}>
+                  Alıcının rapordan sonra detaylı ekspertiz talebi oluşturabilmesi için not veya bağlantı ekleyebilirsiniz. Alıcı dilerse bu öneriyi onaylar, dilerse reddeder; isterse kendi detaylı ekspertiz talebini oluşturur. Detaylı ekspertiz için alıcı platforma ayrıca ödeme yapar.
+                </Text>
+                <Text style={styles.subLabel}>Detaylı Ekspertiz Notu</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Örn: Motor ve şase için detaylı inceleme önerilir..."
+                  placeholderTextColor="#999"
+                  value={detailedOfferNote}
+                  onChangeText={setDetailedOfferNote}
+                  multiline
+                />
+                <Text style={styles.subLabel}>Detaylı Ekspertiz Bağlantısı (Opsiyonel)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="https://..."
+                  placeholderTextColor="#999"
+                  value={detailedOfferLink}
+                  onChangeText={setDetailedOfferLink}
+                  autoCapitalize="none"
+                  keyboardType="url"
+                />
+              </View>
+            )}
+
+            <View style={styles.signatureSection}>
+              <Text style={styles.label}>Rapor Sonu — Firma Yetkilisi (Sağ Alt)</Text>
+              <Text style={styles.helperText}>
+                Bu isim raporun sonunda sağ altta "Saygılarımızla," ibaresinin altında yer alır.
+              </Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Yetkilinin adı ve soyadı"
+                placeholderTextColor="#999"
+                value={authorizedName}
+                onChangeText={setAuthorizedName}
+              />
+              <View style={styles.signaturePreview}>
+                <Text style={styles.signaturePreviewText}>Saygılarımızla,</Text>
+                <Text style={styles.signaturePreviewName}>{authorizedName || 'Yetkili Adı'}</Text>
+                <Text style={styles.signaturePreviewFirm}>{firmTitle}</Text>
+              </View>
+            </View>
 
             <TouchableOpacity 
-              style={[styles.submitButton, submitting && styles.disabledButton, isRedirecting && styles.redirectSubmitButton]} 
+              style={[styles.submitButton, submitting && styles.disabledButton]} 
               onPress={handleSubmit}
               disabled={submitting}
             >
@@ -404,7 +626,9 @@ const ReportCreateScreen = ({ route, navigation }) => {
                 <ActivityIndicator color="#fff" />
               ) : (
                 <Text style={styles.submitButtonText}>
-                  {isRedirecting ? 'Yönlendir ve Raporu Kaydet' : 'Ekspertiz Raporunu Kaydet ve Gönder'}
+                  {isEdit
+                    ? (isDetailed ? 'Detaylı Raporu Güncelle ve Gönder' : 'Ön Ekspertiz Raporunu Güncelle ve Gönder')
+                    : (isDetailed ? 'Detaylı Ekspertiz Raporunu Kaydet ve Gönder' : 'Ön Ekspertiz Raporunu Kaydet ve Gönder')}
                 </Text>
               )}
             </TouchableOpacity>
@@ -516,6 +740,58 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     borderWidth: 1,
     borderColor: '#334155',
+  },
+  visiblePartRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  visiblePartName: {
+    color: '#e2e8f0',
+    fontSize: 14,
+    fontWeight: '600',
+    flex: 1,
+    marginRight: 8,
+  },
+  visiblePartChecks: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  visibleCheck: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#475569',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  visibleCheckBox: {
+    width: 16,
+    height: 16,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#94a3b8',
+    color: '#fff',
+    fontSize: 11,
+    lineHeight: 14,
+    textAlign: 'center',
+    marginRight: 6,
+    overflow: 'hidden',
+  },
+  visibleCheckBoxActive: {
+    borderColor: '#fff',
+  },
+  visibleCheckText: {
+    color: '#94a3b8',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  visibleCheckTextActive: {
+    color: '#fff',
   },
   partRow: {
     marginBottom: 16,
@@ -655,6 +931,11 @@ const styles = StyleSheet.create({
   addImageSubtext: {
     color: '#38bdf8',
     fontSize: 10,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  addCameraButton: {
+    borderColor: '#38bdf8',
   },
   prominentButton: {
     borderWidth: 2,
@@ -665,49 +946,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: 'bold',
   },
-  redirectSection: {
-    backgroundColor: '#1e293b',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 24,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  redirectHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
   helperText: {
     color: '#94a3b8',
     fontSize: 12,
     marginBottom: 16,
-  },
-  toggleButton: {
-    width: 50,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#334155',
-    padding: 2,
-  },
-  toggleButtonActive: {
-    backgroundColor: '#38bdf8',
-  },
-  toggleDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#fff',
-  },
-  toggleDotActive: {
-    transform: [{ translateX: 22 }],
-  },
-  redirectForm: {
-    marginTop: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#334155',
-    paddingTop: 16,
   },
   subLabel: {
     color: '#e2e8f0',
@@ -715,9 +957,69 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 8,
   },
-  redirectSubmitButton: {
-    backgroundColor: '#8b5cf6', // Different color for redirect
+  submitButton: {
+    backgroundColor: '#0284c7',
+    borderRadius: 16,
+    padding: 20,
+    alignItems: 'center',
+    marginTop: 8,
   },
+  submitButtonText: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  disabledButton: {
+    opacity: 0.5,
+  },
+  letterheadBox: {
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#38bdf8',
+  },
+  letterheadLabel: { color: '#64748b', fontSize: 10, fontWeight: 'bold', letterSpacing: 1.2 },
+  letterheadFirm: { color: '#fff', fontSize: 20, fontWeight: 'bold', marginTop: 4 },
+  letterheadDivider: { height: 1, backgroundColor: '#334155', marginVertical: 10 },
+  letterheadReportTitle: { color: '#e2e8f0', fontSize: 15, fontWeight: 'bold' },
+  letterheadHint: { color: '#94a3b8', fontSize: 12, lineHeight: 17, marginTop: 6 },
+  linkButton: {
+    marginTop: 12,
+    backgroundColor: '#0ea5e9',
+    borderRadius: 10,
+    padding: 12,
+    alignItems: 'center',
+  },
+  linkButtonText: { color: '#fff', fontWeight: 'bold', fontSize: 13 },
+  offerSection: {
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  signatureSection: {
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  signaturePreview: {
+    backgroundColor: '#0f172a',
+    borderRadius: 10,
+    padding: 14,
+    alignItems: 'flex-end',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  signaturePreviewText: { color: '#94a3b8', fontSize: 12 },
+  signaturePreviewName: { color: '#fff', fontSize: 16, fontWeight: 'bold', marginTop: 2 },
+  signaturePreviewFirm: { color: '#64748b', fontSize: 11, marginTop: 2 },
   partNotesInput: {
     backgroundColor: '#0f172a',
     borderRadius: 8,

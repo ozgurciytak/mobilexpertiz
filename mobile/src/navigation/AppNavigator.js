@@ -18,6 +18,7 @@ import ReviewCreateScreen from '../screens/ReviewCreateScreen';
 import AdminDashboardScreen from '../screens/AdminDashboardScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
 import SubscriptionScreen from '../screens/SubscriptionScreen';
+import PaymentScreen from '../screens/PaymentScreen';
 import SupportScreen from '../screens/SupportScreen';
 import SupportDetailScreen from '../screens/SupportDetailScreen';
 import UserDetailScreen from '../screens/UserDetailScreen';
@@ -67,6 +68,7 @@ const AppNavigator = () => {
             <Stack.Screen name="AdminDashboard" component={AdminDashboardScreen} />
             <Stack.Screen name="Notifications" component={NotificationsScreen} />
             <Stack.Screen name="Subscription" component={SubscriptionScreen} />
+            <Stack.Screen name="Payment" component={PaymentScreen} />
             <Stack.Screen name="Support" component={SupportScreen} />
             <Stack.Screen name="SupportDetail" component={SupportDetailScreen} />
             <Stack.Screen name="UserDetail" component={UserDetailScreen} />

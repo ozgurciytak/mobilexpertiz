@@ -66,15 +66,20 @@ const UserRequestsScreen = ({ navigation }) => {
     }
   };
 
-  const renderItem = ({ item }) => (
+  const renderItem = ({ item }) => {
+    const awaitingPayment = item.status === 'PENDING' && item.selectedExpertId && !item.isPaid;
+    const displayLabel = awaitingPayment ? 'Ödeme Bekliyor' : getStatusLabel(item.status);
+    const displayColor = awaitingPayment ? '#eab308' : getStatusColor(item.status);
+    const firmName = item.selectedExpert?.companyName || item.selectedExpert?.name;
+    return (
     <TouchableOpacity 
       style={styles.requestCard}
       onPress={() => navigation.navigate('RequestDetail', { requestId: item.id })}
     >
       <View style={styles.cardHeader}>
         <Text style={styles.requestTitle}>{item.title}</Text>
-        <View style={[styles.statusBadge, { backgroundColor: getStatusColor(item.status) + '22', borderColor: getStatusColor(item.status) }]}>
-          <Text style={[styles.statusText, { color: getStatusColor(item.status) }]}>{getStatusLabel(item.status)}</Text>
+        <View style={[styles.statusBadge, { backgroundColor: displayColor + '22', borderColor: displayColor }]}>
+          <Text style={[styles.statusText, { color: displayColor }]}>{displayLabel}</Text>
         </View>
       </View>
       
@@ -85,12 +90,15 @@ const UserRequestsScreen = ({ navigation }) => {
         <Text style={styles.quoteCount}>
           {item.status === 'REDIRECTED' 
             ? `➡️ ${item.redirectedTo}` 
-            : (item.status === 'PENDING' ? `${item.quotes?.length || 0} Teklif` : (item.selectedExpert ? 'Uzman Atandı' : 'Süreçte'))
+            : (firmName
+                ? `🏢 ${firmName}`
+                : (item.status === 'PENDING' ? `${item.quotes?.length || 0} Teklif` : 'Süreçte'))
           }
         </Text>
       </View>
     </TouchableOpacity>
-  );
+    );
+  };
 
   return (
     <View style={styles.container}>

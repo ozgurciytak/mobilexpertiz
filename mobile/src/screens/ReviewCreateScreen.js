@@ -31,7 +31,7 @@ const ReviewCreateScreen = ({ route, navigation }) => {
       Alert.alert('Teşekkürler', 'Değerlendirmeniz başarıyla iletildi.', [
         { 
           text: 'Tamam', 
-          onPress: () => navigation.navigate('Home') 
+          onPress: () => navigation.goBack() 
         }
       ]);
     } catch (error) {
@@ -73,16 +73,17 @@ const ReviewCreateScreen = ({ route, navigation }) => {
             <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
               <Text style={styles.backText}>← Geri</Text>
             </TouchableOpacity>
-            <Text style={styles.headerTitle}>Hizmeti Puanla</Text>
+            <Text style={styles.headerTitle}>Firmayı Puanla</Text>
           </View>
 
           <View style={styles.infoSection}>
-            <Text style={styles.expertBrief}>Uzman:</Text>
-            <Text style={styles.expertName}>{expertName}</Text>
+            <Text style={styles.expertBrief}>Değerlendirdiğiniz firma:</Text>
+            <Text style={styles.expertName}>{expertName || 'Ekspertiz Firması'}</Text>
           </View>
 
           <View style={styles.ratingSection}>
             <Text style={styles.label}>Puanınız</Text>
+            <Text style={styles.ratingHint}>1 ile 5 arasında yıldız seçin</Text>
             {renderStars()}
             <Text style={styles.ratingDesc}>
               {rating === 5 ? 'Mükemmel' : 
@@ -178,6 +179,12 @@ const styles = StyleSheet.create({
   starsContainer: {
     flexDirection: 'row',
     marginBottom: 12,
+  },
+  ratingHint: {
+    color: '#64748b',
+    fontSize: 12,
+    marginBottom: 12,
+    textAlign: 'center',
   },
   starButton: {
     padding: 4,

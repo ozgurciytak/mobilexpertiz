@@ -148,6 +148,10 @@ const HomeScreen = ({ navigation }) => {
                     <Text style={styles.bentoIcon}>💰</Text>
                     <Text style={styles.bentoText}>Ödeme & Havale</Text>
                 </TouchableOpacity>
+                <TouchableOpacity style={[styles.adminBento, { borderLeftColor: '#eab308' }]} onPress={() => navigation.navigate('AdminDashboard', { initialTab: 'BALANCES' })}>
+                    <Text style={styles.bentoIcon}>🏦</Text>
+                    <Text style={styles.bentoText}>Bakiye & Hakediş</Text>
+                </TouchableOpacity>
             </View>
  
             <View style={styles.adminGridInner}>

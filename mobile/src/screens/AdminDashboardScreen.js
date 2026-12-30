@@ -18,10 +18,16 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import { StatusBar } from 'expo-status-bar';
 import apiClient from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import {
+  BUYER_DECLARATION_TITLE,
+  BUYER_DECLARATION_TEXT,
+  EXPERT_DECLARATION_TITLE,
+  EXPERT_DECLARATION_TEXT
+} from '../utils/declarations';
 
 const AdminDashboardScreen = ({ route, navigation }) => {
   const { user } = useAuth();
-  const { initialTab } = route.params;
+  const initialTab = route.params?.initialTab || 'EXPERTS';
   const [tab, setTab] = useState(initialTab); 
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -32,11 +38,28 @@ const AdminDashboardScreen = ({ route, navigation }) => {
   const [supportRequests, setSupportRequests] = useState([]);
   const [vehicleResults, setVehicleResults] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [balances, setBalances] = useState([]);
+  const [balanceFilter, setBalanceFilter] = useState('PENDING');
+  const [payEditId, setPayEditId] = useState(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payNote, setPayNote] = useState('');
   const [settings, setSettings] = useState({
       subscription_fee: '1500',
+      pre_expertise_fee: '2000',
+      detailed_expertise_fee: '5000',
+      expert_payout_pre: '1500',
+      expert_payout_detailed: '3500',
       bank_iban: '',
       bank_title: 'Mobil Expertiz Ltd. Şti.'
   });
+  const [declarations, setDeclarations] = useState({
+      buyerTitle: BUYER_DECLARATION_TITLE,
+      buyerText: BUYER_DECLARATION_TEXT,
+      expertTitle: EXPERT_DECLARATION_TITLE,
+      expertText: EXPERT_DECLARATION_TEXT,
+      version: 'v1'
+  });
+  const [savingDeclarations, setSavingDeclarations] = useState(false);
   
   const [searchQuery, setSearchQuery] = useState('');
   const [vehicleSearchQuery, setVehicleSearchQuery] = useState('');
@@ -97,10 +120,21 @@ const AdminDashboardScreen = ({ route, navigation }) => {
       } else if (tab === 'PAYMENTS') {
         const response = await apiClient.get('/admin/payments');
         setPayments(response.data);
+      } else if (tab === 'BALANCES') {
+        const response = await apiClient.get(`/admin/balances?status=${balanceFilter}`);
+        setBalances(response.data);
       } else if (tab === 'SETTINGS') {
-        const response = await apiClient.get('/admin/settings');
-        const settingsMap = response.data.reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {});
-        setSettings(prev => ({ ...prev, ...settingsMap }));
+        const [settingsRes, declarationsRes] = await Promise.allSettled([
+          apiClient.get('/admin/settings'),
+          apiClient.get('/admin/declarations')
+        ]);
+        if (settingsRes.status === 'fulfilled') {
+          const settingsMap = settingsRes.value.data.reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {});
+          setSettings(prev => ({ ...prev, ...settingsMap }));
+        }
+        if (declarationsRes.status === 'fulfilled' && declarationsRes.value.data) {
+          setDeclarations(prev => ({ ...prev, ...declarationsRes.value.data }));
+        }
       }
     } catch (error) {
       console.error('Admin Fetch error', error);
@@ -112,24 +146,66 @@ const AdminDashboardScreen = ({ route, navigation }) => {
 
   useEffect(() => {
     fetchData();
-  }, [tab]);
+  }, [tab, balanceFilter]);
 
   const onRefresh = () => {
     setRefreshing(true);
     fetchData();
   };
 
-  const approvePayment = (paymentId) => {
-      Alert.alert('Ödeme Onayı', 'Bu havaleyi onaylayıp uzmanlık süresini 30 gün uzatmak istiyor musunuz?', [
+  const getPurposeLabel = (purpose) => {
+    switch (purpose) {
+      case 'PRE_EXPERTISE': return 'Ön Ekspertiz';
+      case 'DETAILED_EXPERTISE': return 'Detaylı Ekspertiz';
+      default: return 'Uzman Abonelik';
+    }
+  };
+
+  const approvePayment = (payment) => {
+      const isSubscription = !payment.purpose || payment.purpose === 'SUBSCRIPTION';
+      const message = isSubscription
+        ? 'Bu havaleyi onaylayıp uzmanlık süresini 30 gün uzatmak istiyor musunuz?'
+        : `Bu ${getPurposeLabel(payment.purpose).toLowerCase()} ödemesini onaylayıp talebi ("${payment.request?.title || ''}") firmaya iletmek istiyor musunuz?`;
+      Alert.alert('Ödeme Onayı', message, [
           { text: 'Vazgeç' },
           { text: 'Onayla', onPress: async () => {
               try {
-                  await apiClient.put(`/admin/payments/${paymentId}/approve`, { status: 'APPROVED' });
+                  await apiClient.put(`/admin/payments/${payment.id}/approve`, { status: 'APPROVED' });
                   fetchData();
-                  Alert.alert('Başarılı', 'Ödeme onaylandı ve süre uzatıldı.');
+                  Alert.alert('Başarılı', isSubscription ? 'Ödeme onaylandı ve süre uzatıldı.' : 'Ödeme onaylandı; talep firmaya iletildi.');
               } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'İşlem yapılamadı.'); }
           }}
       ]);
+  };
+
+  const rejectPayment = (payment) => {
+      Alert.alert('Ödemeyi Reddet', 'Bu ödeme bildirimini reddetmek istediğinize emin misiniz?', [
+          { text: 'Vazgeç' },
+          { text: 'Reddet', style: 'destructive', onPress: async () => {
+              try {
+                  await apiClient.put(`/admin/payments/${payment.id}/approve`, { status: 'REJECTED' });
+                  fetchData();
+                  Alert.alert('Başarılı', 'Ödeme bildirimi reddedildi.');
+              } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'İşlem yapılamadı.'); }
+          }}
+      ]);
+  };
+
+  const startPayBalance = (balance) => {
+      setPayEditId(balance.id);
+      setPayAmount(String(balance.amount ?? ''));
+      setPayNote('');
+  };
+
+  const submitPayBalance = async (balance) => {
+      try {
+          await apiClient.put(`/admin/balances/${balance.id}/pay`, { amount: payAmount, note: payNote });
+          setPayEditId(null);
+          setPayAmount('');
+          setPayNote('');
+          Alert.alert('Başarılı', 'Bakiye ödendi olarak işaretlendi ve Bakiyesi Ödenenler listesine taşındı.');
+          fetchData();
+      } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'İşlem yapılamadı.'); }
   };
 
   const updateSetting = async (key, value) => {
@@ -140,13 +216,55 @@ const AdminDashboardScreen = ({ route, navigation }) => {
       } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Güncellenemedi.'); }
   };
 
+  const saveDeclarations = async () => {
+      if (
+          !declarations.buyerTitle.trim() || !declarations.buyerText.trim() ||
+          !declarations.expertTitle.trim() || !declarations.expertText.trim()
+      ) {
+          Alert.alert('Hata', 'Beyan formu başlık ve metinleri boş olamaz.');
+          return;
+      }
+      try {
+          setSavingDeclarations(true);
+          const response = await apiClient.put('/admin/declarations', {
+              buyerTitle: declarations.buyerTitle,
+              buyerText: declarations.buyerText,
+              expertTitle: declarations.expertTitle,
+              expertText: declarations.expertText
+          });
+          const data = response.data;
+          if (data) setDeclarations(prev => ({ ...prev, ...data }));
+          Alert.alert(
+              'Başarılı',
+              data?.changed
+                  ? `Beyan formları kaydedildi. Yeni sürüm: ${data.version}`
+                  : 'Değişiklik yapılmadı; formlar aynı kaldı.'
+          );
+      } catch (e) {
+          Alert.alert('Hata', e.response?.data?.error || 'Beyan formları kaydedilemedi.');
+      } finally {
+          setSavingDeclarations(false);
+      }
+  };
+
   const renderPaymentItem = ({ item }) => {
     if (!item) return null;
+    const purpose = item.purpose || 'SUBSCRIPTION';
+    const isRequestPayment = purpose !== 'SUBSCRIPTION';
+    const firmName = item.request?.selectedExpert?.companyName || item.request?.selectedExpert?.name;
     return (
         <View style={styles.recordCard}>
             <View style={{ flex: 1 }}>
+                <View style={[styles.purposeBadge, { backgroundColor: isRequestPayment ? '#0c2440' : '#1e1b4b', borderColor: isRequestPayment ? '#38bdf8' : '#8b5cf6' }]}>
+                    <Text style={[styles.purposeBadgeText, { color: isRequestPayment ? '#38bdf8' : '#c4b5fd' }]}>{getPurposeLabel(purpose)}</Text>
+                </View>
                 <Text style={styles.recordTitle}>{item.user?.name}</Text>
                 <Text style={styles.recordSubText}>{item.amount} TL | {item.method === 'CARD' ? 'Kredi Kartı' : 'Havale'}</Text>
+                {item.request ? (
+                    <Text style={[styles.recordSubText, { color: '#e2e8f0', marginTop: 4 }]}>
+                        Talep: {item.request.title}{firmName ? ` • Firma: ${firmName}` : ''}
+                    </Text>
+                ) : null}
                 <Text style={styles.recordSubText}>{item.notes}</Text>
                 {item.receiptUrl && (
                     <TouchableOpacity 
@@ -164,18 +282,117 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                         <Text style={{ color: '#38bdf8', fontWeight: 'bold', fontSize: 13 }}>📄 Dekontu Görüntüle</Text>
                     </TouchableOpacity>
                 )}
-                <View style={[styles.badge, { backgroundColor: getStatusColor(item.status) + '22', borderColor: getStatusColor(item.status), borderWidth: 1, marginTop: 8 }]}>
+                <View style={[styles.badge, { backgroundColor: getStatusColor(item.status) + '22', borderColor: getStatusColor(item.status), borderWidth: 1, marginTop: 8, alignSelf: 'flex-start' }]}>
                     <Text style={[styles.badgeText, { color: getStatusColor(item.status) }]}>{getStatusLabel(item.status)}</Text>
                 </View>
             </View>
             {item.status === 'PENDING' && item.method === 'TRANSFER' && (
-                <TouchableOpacity style={styles.approveBtn} onPress={() => approvePayment(item.id)}>
-                    <Text style={styles.approveBtnText}>ONAYLA</Text>
-                </TouchableOpacity>
+                <View style={{ alignItems: 'center', gap: 8 }}>
+                    <TouchableOpacity style={styles.approveBtn} onPress={() => approvePayment(item)}>
+                        <Text style={styles.approveBtnText}>ONAYLA</Text>
+                    </TouchableOpacity>
+                    {isRequestPayment && (
+                        <TouchableOpacity style={styles.rejectSmallBtn} onPress={() => rejectPayment(item)}>
+                            <Text style={styles.rejectSmallBtnText}>REDDET</Text>
+                        </TouchableOpacity>
+                    )}
+                </View>
             )}
-            <View style={{ alignItems: 'flex-end' }}>
+            <View style={{ alignItems: 'flex-end', marginLeft: 6 }}>
                 <Text style={styles.dateText}>{item.createdAt ? new Date(item.createdAt).toLocaleDateString('tr-TR') : ''}</Text>
             </View>
+        </View>
+    );
+  };
+
+  const renderBalanceItem = ({ item }) => {
+    if (!item) return null;
+    const firmName = item.expert?.companyName || item.expert?.name || 'Ekspertiz Firması';
+    const isPending = item.status === 'PENDING';
+    const editing = payEditId === item.id;
+    const buyerApproved = Boolean(item.request?.report?.buyerApprovedAt);
+    const buyerRejected = Boolean(item.request?.report?.buyerRejectedAt);
+    return (
+        <View style={[styles.recordCard, { flexDirection: 'column', alignItems: 'stretch', borderLeftColor: isPending ? '#eab308' : '#22c55e' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <View style={{ flex: 1 }}>
+                    <Text style={styles.recordTitle}>{firmName}</Text>
+                    <Text style={styles.recordSubText}>{item.expert?.city || ''}{item.expert?.phone ? ` • ${item.expert.phone}` : ''}</Text>
+                </View>
+                <View style={[styles.badge, { backgroundColor: (isPending ? '#eab308' : '#22c55e') + '22', borderColor: isPending ? '#eab308' : '#22c55e', borderWidth: 1 }]}>
+                    <Text style={[styles.badgeText, { color: isPending ? '#eab308' : '#22c55e' }]}>{isPending ? 'BAKİYE BEKLİYOR' : 'BAKİYESİ ÖDENDİ'}</Text>
+                </View>
+            </View>
+
+            <Text style={[styles.recordSubText, { color: '#e2e8f0', marginTop: 8 }]}>
+                📋 {item.request?.title} {item.request?.plate ? `(${item.request.plate})` : ''}
+            </Text>
+            <Text style={styles.recordSubText}>
+                Tür: {item.request?.requestType === 'DETAILED' ? 'Detaylı Ekspertiz' : 'Ön Ekspertiz'}
+            </Text>
+            <Text style={styles.recordSubText}>
+                Alıcı kararı: {buyerApproved ? '✅ Onayladı' : buyerRejected ? '❌ Reddetti' : '⏳ Henüz karar vermedi'}
+            </Text>
+            <Text style={[styles.recordSubText, { color: '#38bdf8', fontWeight: 'bold', fontSize: 16, marginTop: 6 }]}>
+                Hakediş: {item.amount} ₺
+            </Text>
+            {item.expert?.taxNumber ? (
+                <Text style={styles.recordSubText}>Vergi: {item.expert?.taxOffice || '-'} / {item.expert?.taxNumber}</Text>
+            ) : null}
+            <Text style={styles.dateText}>Rapor: {item.createdAt ? new Date(item.createdAt).toLocaleDateString('tr-TR') : '-'}</Text>
+
+            {!isPending && (
+                <View style={styles.paidInfoBox}>
+                    <Text style={styles.paidInfoText}>
+                        Ödenen: {item.paidAmount ?? item.amount} ₺ • {item.paidAt ? new Date(item.paidAt).toLocaleString('tr-TR') : '-'}
+                    </Text>
+                    {item.paymentNote ? <Text style={styles.paidInfoNote}>Not: {item.paymentNote}</Text> : null}
+                </View>
+            )}
+
+            {isPending && !editing && (
+                <TouchableOpacity
+                    style={[styles.payBalanceBtn, !buyerApproved && { backgroundColor: '#475569' }]}
+                    onPress={() => startPayBalance(item)}
+                >
+                    <Text style={styles.payBalanceBtnText}>💰 Havale Ettim, Ödendi İşaretle</Text>
+                </TouchableOpacity>
+            )}
+            {isPending && !buyerApproved && !editing && (
+                <Text style={[styles.recordSubText, { marginTop: 6, color: '#f59e0b' }]}>
+                    Alıcı raporu henüz onaylamadı. Yine de ödeme yaptıysanız işaretleyebilirsiniz.
+                </Text>
+            )}
+
+            {isPending && editing && (
+                <View style={styles.payEditor}>
+                    <Text style={styles.payEditorLabel}>Ödenen Tutar (₺)</Text>
+                    <TextInput
+                        style={styles.payEditorInput}
+                        value={payAmount}
+                        onChangeText={setPayAmount}
+                        keyboardType="numeric"
+                        placeholder="Örn: 1500"
+                        placeholderTextColor="#64748b"
+                    />
+                    <Text style={styles.payEditorLabel}>Ödeme Notu (Opsiyonel)</Text>
+                    <TextInput
+                        style={styles.payEditorInput}
+                        value={payNote}
+                        onChangeText={setPayNote}
+                        placeholder="Örn: 26.12.2026 tarihli havale"
+                        placeholderTextColor="#64748b"
+                    />
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                        <TouchableOpacity style={styles.payEditorCancel} onPress={() => setPayEditId(null)}>
+                            <Text style={styles.payEditorCancelText}>Vazgeç</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.payEditorConfirm} onPress={() => submitPayBalance(item)}>
+                            <Text style={styles.payEditorConfirmText}>Ödendi Onayla</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            )}
         </View>
     );
   };
@@ -247,6 +464,13 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                     </View>
                 )}
             </View>
+            {item.role === 'EXPERT' && (
+                <Text style={{ color: '#eab308', fontSize: 12, fontWeight: '600', marginTop: 6 }}>
+                    {Number(item.ratingCount) > 0 && item.ratingAvg !== null && item.ratingAvg !== undefined
+                        ? `⭐ ${Number(item.ratingAvg).toFixed(1)} (${item.ratingCount} değerlendirme)`
+                        : '⭐ Henüz değerlendirme yok'}
+                </Text>
+            )}
     
             <View style={styles.adminActionRow}>
                 {item.role === 'EXPERT' && !item.isApproved && (
@@ -330,6 +554,7 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                    tab === 'REQUESTS' ? 'Tüm Talepler' :
                    tab === 'SUPPORT' ? 'Destek Masası' :
                    tab === 'PAYMENTS' ? 'Ödeme & Havale' :
+                   tab === 'BALANCES' ? 'Bakiye & Hakediş' :
                    tab === 'SETTINGS' ? 'Sistem Ayarları' : 'Araç Sorgulama'}
               </Text>
           </View>
@@ -345,7 +570,7 @@ const AdminDashboardScreen = ({ route, navigation }) => {
               keyboardShouldPersistTaps="handled"
             >
                 <View style={styles.settingGroup}>
-                    <Text style={styles.settingLabel}>Abonelik Ücreti (TL)</Text>
+                    <Text style={styles.settingLabel}>Abonelik Ücreti (Uzmanlar için, TL)</Text>
                     <TextInput 
                         style={styles.settingInput} 
                         value={settings.subscription_fee} 
@@ -353,6 +578,58 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                         keyboardType="numeric"
                     />
                     <TouchableOpacity style={styles.settingSaveBtn} onPress={() => updateSetting('subscription_fee', settings.subscription_fee)}>
+                        <Text style={styles.settingSaveBtnText}>Güncelle</Text>
+                    </TouchableOpacity>
+                </View>
+
+                <View style={styles.settingGroup}>
+                    <Text style={styles.settingLabel}>Ön Ekspertiz Ücreti (Araç Sahibinden Alınır, TL)</Text>
+                    <TextInput 
+                        style={styles.settingInput} 
+                        value={settings.pre_expertise_fee} 
+                        onChangeText={(v) => setSettings({...settings, pre_expertise_fee: v})}
+                        keyboardType="numeric"
+                    />
+                    <TouchableOpacity style={styles.settingSaveBtn} onPress={() => updateSetting('pre_expertise_fee', settings.pre_expertise_fee)}>
+                        <Text style={styles.settingSaveBtnText}>Güncelle</Text>
+                    </TouchableOpacity>
+                </View>
+
+                <View style={styles.settingGroup}>
+                    <Text style={styles.settingLabel}>Detaylı Ekspertiz Ücreti (Araç Sahibinden Alınır, TL)</Text>
+                    <TextInput 
+                        style={styles.settingInput} 
+                        value={settings.detailed_expertise_fee} 
+                        onChangeText={(v) => setSettings({...settings, detailed_expertise_fee: v})}
+                        keyboardType="numeric"
+                    />
+                    <TouchableOpacity style={styles.settingSaveBtn} onPress={() => updateSetting('detailed_expertise_fee', settings.detailed_expertise_fee)}>
+                        <Text style={styles.settingSaveBtnText}>Güncelle</Text>
+                    </TouchableOpacity>
+                </View>
+
+                <View style={styles.settingGroup}>
+                    <Text style={styles.settingLabel}>Ön Ekspertiz Hakedişi (Firmaya Havale Edilen, TL)</Text>
+                    <TextInput 
+                        style={styles.settingInput} 
+                        value={settings.expert_payout_pre} 
+                        onChangeText={(v) => setSettings({...settings, expert_payout_pre: v})}
+                        keyboardType="numeric"
+                    />
+                    <TouchableOpacity style={styles.settingSaveBtn} onPress={() => updateSetting('expert_payout_pre', settings.expert_payout_pre)}>
+                        <Text style={styles.settingSaveBtnText}>Güncelle</Text>
+                    </TouchableOpacity>
+                </View>
+
+                <View style={styles.settingGroup}>
+                    <Text style={styles.settingLabel}>Detaylı Ekspertiz Hakedişi (Firmaya Havale Edilen, TL)</Text>
+                    <TextInput 
+                        style={styles.settingInput} 
+                        value={settings.expert_payout_detailed} 
+                        onChangeText={(v) => setSettings({...settings, expert_payout_detailed: v})}
+                        keyboardType="numeric"
+                    />
+                    <TouchableOpacity style={styles.settingSaveBtn} onPress={() => updateSetting('expert_payout_detailed', settings.expert_payout_detailed)}>
                         <Text style={styles.settingSaveBtnText}>Güncelle</Text>
                     </TouchableOpacity>
                 </View>
@@ -380,9 +657,75 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                         <Text style={styles.settingSaveBtnText}>Güncelle</Text>
                     </TouchableOpacity>
                 </View>
+
+                <View style={styles.settingGroup}>
+                    <Text style={styles.settingGroupTitle}>Kabul ve Beyan Formları (Sürüm: {declarations.version})</Text>
+                    <Text style={styles.settingHint}>
+                        Form metinlerini düzenleyip kaydettiğinizde sürüm otomatik olarak artar. Yeni kayıt olan kullanıcılar güncel metni görür ve bu sürümü kabul etmiş olarak kaydedilir.
+                    </Text>
+
+                    <Text style={styles.settingLabel}>Araç Sahibi Kabul ve Beyan Formu Başlığı</Text>
+                    <TextInput
+                        style={styles.settingInput}
+                        value={declarations.buyerTitle}
+                        onChangeText={(v) => setDeclarations({...declarations, buyerTitle: v})}
+                    />
+
+                    <Text style={styles.settingLabel}>Araç Sahibi Kabul ve Beyan Formu Metni</Text>
+                    <TextInput
+                        style={[styles.settingInput, styles.declarationTextInput]}
+                        value={declarations.buyerText}
+                        onChangeText={(v) => setDeclarations({...declarations, buyerText: v})}
+                        multiline
+                        textAlignVertical="top"
+                    />
+
+                    <Text style={styles.settingLabel}>Ekspertiz Firması Kabul ve Beyan Formu Başlığı</Text>
+                    <TextInput
+                        style={styles.settingInput}
+                        value={declarations.expertTitle}
+                        onChangeText={(v) => setDeclarations({...declarations, expertTitle: v})}
+                    />
+
+                    <Text style={styles.settingLabel}>Ekspertiz Firması Kabul ve Beyan Formu Metni</Text>
+                    <TextInput
+                        style={[styles.settingInput, styles.declarationTextInput]}
+                        value={declarations.expertText}
+                        onChangeText={(v) => setDeclarations({...declarations, expertText: v})}
+                        multiline
+                        textAlignVertical="top"
+                    />
+
+                    <TouchableOpacity
+                        style={[styles.settingSaveBtn, savingDeclarations && { opacity: 0.7 }]}
+                        onPress={saveDeclarations}
+                        disabled={savingDeclarations}
+                    >
+                        <Text style={styles.settingSaveBtnText}>
+                            {savingDeclarations ? 'Kaydediliyor...' : 'Beyan Formlarını Kaydet'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
             </KeyboardAwareScrollView>
         ) : (
             <>
+                {tab === 'BALANCES' && (
+                    <View style={styles.filterRow}>
+                        <TouchableOpacity
+                            style={[styles.filterBtn, balanceFilter === 'PENDING' && styles.filterBtnActive]}
+                            onPress={() => { setPayEditId(null); setBalanceFilter('PENDING'); }}
+                        >
+                            <Text style={[styles.filterBtnText, balanceFilter === 'PENDING' && styles.filterBtnTextActive]}>⏳ Bakiye Bekleyenler</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.filterBtn, balanceFilter === 'PAID' && styles.filterBtnActiveGreen]}
+                            onPress={() => { setPayEditId(null); setBalanceFilter('PAID'); }}
+                        >
+                            <Text style={[styles.filterBtnText, balanceFilter === 'PAID' && styles.filterBtnTextActive]}>✅ Bakiyesi Ödenenler</Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
+
                 {(tab === 'REQUESTS' || tab === 'VEHICLE_SEARCH') && (
                     <View style={styles.searchSection}>
                         <TextInput 
@@ -405,17 +748,26 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                             tab === 'USERS' ? normalUsers : 
                             tab === 'REQUESTS' ? expertiseRequests : 
                             tab === 'SUPPORT' ? supportRequests : 
-                            tab === 'PAYMENTS' ? payments : vehicleResults
+                            tab === 'PAYMENTS' ? payments : 
+                            tab === 'BALANCES' ? balances : vehicleResults
                         }
                         keyExtractor={(item, index) => (item?.id ? item.id.toString() : index.toString())}
                         renderItem={
                             tab === 'PAYMENTS' ? renderPaymentItem : 
+                            tab === 'BALANCES' ? renderBalanceItem :
                             (tab === 'SUPPORT' ? renderSupportItem : 
                             (tab === 'REQUESTS' || tab === 'VEHICLE_SEARCH' ? renderRequestItem : renderUserItem))
                         }
                         contentContainerStyle={styles.listContent}
                         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
                         showsVerticalScrollIndicator={false}
+                        ListEmptyComponent={
+                            tab === 'BALANCES' ? (
+                                <Text style={styles.emptyBalanceText}>
+                                    {balanceFilter === 'PENDING' ? 'Bakiye bekleyen kayıt bulunmuyor.' : 'Henüz ödenmiş bakiye kaydı bulunmuyor.'}
+                                </Text>
+                            ) : null
+                        }
                     />
                 )}
             </>
@@ -478,13 +830,39 @@ const styles = StyleSheet.create({
   searchActionBtn: { backgroundColor: '#38bdf8', borderRadius: 12, paddingHorizontal: 16, justifyContent: 'center' },
   searchActionBtnText: { color: '#0f172a', fontWeight: 'bold' },
   settingGroup: { backgroundColor: '#1e293b', padding: 20, borderRadius: 20, marginBottom: 16, borderWidth: 1, borderColor: '#334155' },
+  settingGroupTitle: { color: '#fff', fontSize: 16, fontWeight: 'bold', marginBottom: 6 },
+  settingHint: { color: '#94a3b8', fontSize: 12, lineHeight: 18, marginBottom: 16 },
+  declarationTextInput: { fontSize: 13, fontWeight: 'normal', minHeight: 220, lineHeight: 19 },
   settingLabel: { color: '#94a3b8', fontSize: 13, marginBottom: 10, fontWeight: 'bold' },
   settingInput: { backgroundColor: '#0f172a', padding: 15, borderRadius: 12, color: '#fff', fontSize: 18, fontWeight: 'bold', marginBottom: 15 },
   settingSaveBtn: { backgroundColor: '#38bdf8', padding: 15, borderRadius: 12, alignItems: 'center' },
   settingSaveBtnText: { color: '#0f172a', fontWeight: 'bold' },
   adminActionRow: { flexDirection: 'row', gap: 10, marginTop: 15 },
   actionBtn: { flex: 1, padding: 12, borderRadius: 10, alignItems: 'center', elevation: 4 },
-  actionBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 11 }
+  actionBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 11 },
+  purposeBadge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1, marginBottom: 6 },
+  purposeBadgeText: { fontWeight: 'bold', fontSize: 10 },
+  rejectSmallBtn: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#ef4444', paddingHorizontal: 15, paddingVertical: 9, borderRadius: 10 },
+  rejectSmallBtnText: { color: '#ef4444', fontWeight: 'bold', fontSize: 12 },
+  filterRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 4 },
+  filterBtn: { flex: 1, backgroundColor: '#1e293b', borderRadius: 12, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  filterBtnActive: { backgroundColor: '#452a00', borderColor: '#eab308' },
+  filterBtnActiveGreen: { backgroundColor: '#052e16', borderColor: '#22c55e' },
+  filterBtnText: { color: '#94a3b8', fontWeight: 'bold', fontSize: 12 },
+  filterBtnTextActive: { color: '#fff' },
+  emptyBalanceText: { color: '#64748b', textAlign: 'center', marginTop: 40, fontSize: 14 },
+  paidInfoBox: { backgroundColor: '#052e16', borderRadius: 10, padding: 10, marginTop: 10, borderWidth: 1, borderColor: '#22c55e' },
+  paidInfoText: { color: '#4ade80', fontSize: 12, fontWeight: 'bold' },
+  paidInfoNote: { color: '#86efac', fontSize: 12, marginTop: 4 },
+  payBalanceBtn: { backgroundColor: '#22c55e', borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 12 },
+  payBalanceBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
+  payEditor: { backgroundColor: '#0f172a', borderRadius: 12, padding: 14, marginTop: 12, borderWidth: 1, borderColor: '#334155' },
+  payEditorLabel: { color: '#94a3b8', fontSize: 12, fontWeight: 'bold', marginBottom: 6 },
+  payEditorInput: { backgroundColor: '#1e293b', borderRadius: 10, padding: 12, color: '#fff', fontSize: 15, marginBottom: 12, borderWidth: 1, borderColor: '#334155' },
+  payEditorCancel: { flex: 1, backgroundColor: '#334155', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+  payEditorCancelText: { color: '#e2e8f0', fontWeight: 'bold', fontSize: 13 },
+  payEditorConfirm: { flex: 2, backgroundColor: '#22c55e', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+  payEditorConfirmText: { color: '#fff', fontWeight: 'bold', fontSize: 13 },
 });
 
 export default AdminDashboardScreen;

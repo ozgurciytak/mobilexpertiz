@@ -15,8 +15,23 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import { useAuth } from '../context/AuthContext';
 import apiClient, { getFileToken } from '../api/client';
 
-const RequestDetailScreen = ({ route, navigation }) => {
-  const { requestId } = route.params;
+const getStars = (rating) => {
+  const value = Math.min(5, Math.max(0, Math.round(Number(rating) || 0)));
+  return '★'.repeat(value) + '☆'.repeat(5 - value);
+};
+
+const renderFirmRating = (expert) => {
+  const count = Number(expert?.ratingCount) || 0;
+  const avg = expert?.ratingAvg;
+  if (!count || avg === null || avg === undefined) return null;
+  return (
+    <Text style={styles.firmRatingText}>
+      <Text style={styles.firmRatingStars}>{getStars(avg)}</Text> {Number(avg).toFixed(1)} ({count} değerlendirme)
+    </Text>
+  );
+};
+
+const RequestDetailScreen = ({ route, navigation }) => {  const { requestId } = route.params;
   const { user } = useAuth(); // Auth context eklendi
   const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -26,7 +41,11 @@ const RequestDetailScreen = ({ route, navigation }) => {
 
   useEffect(() => {
     fetchRequestDetail();
-  }, []);
+    const unsubscribe = navigation.addListener('focus', () => {
+      fetchRequestDetail();
+    });
+    return unsubscribe;
+  }, [navigation]);
 
   const handleDownloadPDF = async () => {
     try {
@@ -177,6 +196,20 @@ const RequestDetailScreen = ({ route, navigation }) => {
               <Text style={styles.sectionContent}>{request.vehicleInfo || 'Belirtilmedi'}</Text>
             </View>
 
+            {request.vehicleUrl ? (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>İlan Linki</Text>
+                <TouchableOpacity onPress={() => Linking.openURL(request.vehicleUrl).catch(() => Alert.alert('Hata', 'Link açılamadı.'))}>
+                  <Text style={styles.vehicleUrlText} numberOfLines={2}>{request.vehicleUrl}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Talep Türü</Text>
+              <Text style={styles.sectionContent}>{request.requestType === 'DETAILED' ? 'Detaylı Ekspertiz' : 'Ön Ekspertiz'}</Text>
+            </View>
+
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Açıklama</Text>
               <Text style={styles.sectionContent}>{request.description}</Text>
@@ -238,13 +271,46 @@ const RequestDetailScreen = ({ route, navigation }) => {
             </View>
           )}
 
+          {isOwner && request.selectedExpertId && !request.isPaid && request.status !== 'CANCELLED' && (
+            <View style={[styles.detailCard, { borderLeftWidth: 5, borderLeftColor: '#eab308' }]}>
+              <Text style={styles.sectionTitle}>💳 Ekspertiz Ücreti Ödemesi</Text>
+              <Text style={styles.sectionContent}>
+                Firma: {request.selectedExpert?.companyName || request.selectedExpert?.name}
+              </Text>
+              <Text style={[styles.sectionContent, { fontWeight: 'bold', color: '#38bdf8', fontSize: 20, marginTop: 6 }]}>
+                {request.price ? `${request.price} ₺` : 'Ücret belirtilmedi'}
+              </Text>
+              {request.payments && request.payments[0] ? (
+                <Text style={{ color: request.payments[0].status === 'PENDING' ? '#eab308' : request.payments[0].status === 'REJECTED' ? '#ef4444' : '#22c55e', marginTop: 8, fontWeight: 'bold' }}>
+                  {request.payments[0].status === 'PENDING'
+                    ? '⏳ Dekontunuz yönetici onayı bekliyor. Onaydan sonra talep firmaya iletilecek.'
+                    : request.payments[0].status === 'REJECTED'
+                      ? '❌ Dekontunuz reddedildi. Lütfen yeni dekont gönderin.'
+                      : '✅ Ödeme onaylandı.'}
+                </Text>
+              ) : (
+                <Text style={{ color: '#94a3b8', marginTop: 8 }}>
+                  Talep firmaya iletilmeden önce ödeme bildirimi göndermeniz gerekiyor.
+                </Text>
+              )}
+              <TouchableOpacity
+                style={[styles.prepareReportButton, { marginTop: 16, marginBottom: 0 }]}
+                onPress={() => navigation.navigate('Payment', { requestId: request.id })}
+              >
+                <Text style={styles.prepareReportButtonText}>
+                  {request.payments && request.payments[0]?.status === 'PENDING' ? 'Ödeme Durumunu Gör' : 'Ödeme Yap / Dekont Gönder'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {isOwner && (request.status === 'PENDING' || request.status === 'QUOTED') && (
             <TouchableOpacity style={styles.cancelRequestButton} onPress={handleCancelRequest}>
               <Text style={styles.cancelRequestButtonText}>Talebi İptal Et</Text>
             </TouchableOpacity>
           )}
 
-          {(isOwner || user?.role === 'ADMIN') && (request.status === 'PENDING' || request.status === 'QUOTED') && (
+          {(isOwner || user?.role === 'ADMIN') && (request.status === 'PENDING' || request.status === 'QUOTED') && !request.selectedExpertId && (
             <View style={styles.quotesSection}>
               <Text style={styles.sectionTitle}>Gelen Teklifler ({request.quotes?.length || 0})</Text>
               {request.quotes && request.quotes.length > 0 ? (
@@ -279,8 +345,12 @@ const RequestDetailScreen = ({ route, navigation }) => {
           {isOwner && request.status === 'ACCEPTED' && (
             <View style={styles.assignedCard}>
               <Text style={styles.assignedTitle}>Anlaşılan Uzman</Text>
-              <Text style={styles.expertNameLarge}>{request.selectedExpert?.name}</Text>
+              <Text style={styles.expertNameLarge}>{request.selectedExpert?.companyName || request.selectedExpert?.name}</Text>
+              {request.selectedExpert?.companyName ? (
+                <Text style={[styles.expertPhone, { color: '#a7f3d0' }]}>{request.selectedExpert?.name}</Text>
+              ) : null}
               <Text style={styles.expertPhone}>📞 {request.selectedExpert?.phone || 'Telefon belirtilmedi'}</Text>
+              {renderFirmRating(request.selectedExpert)}
               
               {request.selectedExpert?.phone && (
                 <TouchableOpacity 
@@ -317,22 +387,16 @@ const RequestDetailScreen = ({ route, navigation }) => {
                     requestTitle: request.title,
                     plate: request.plate,
                     chassisNumber: request.chassisNumber,
+                    requestType: request.requestType,
+                    vehicleInfo: request.vehicleInfo,
+                    vehicleUrl: request.vehicleUrl,
+                    description: request.description,
+                    companyName: request.selectedExpert?.companyName || '',
                   })}
                 >
-                  <Text style={styles.prepareReportButtonText}>📝 Ekspertiz Raporunu Hazırla</Text>
-                </TouchableOpacity>
-                
-                <TouchableOpacity 
-                  style={[styles.redirectButton, { marginTop: 10 }]}
-                  onPress={() => navigation.navigate('ReportCreate', {
-                    requestId: request.id,
-                    requestTitle: request.title,
-                    plate: request.plate,
-                    chassisNumber: request.chassisNumber,
-                    initialRedirect: true,
-                  })}
-                >
-                  <Text style={styles.redirectButtonText}>🔄 Kurumsal/Dış Ekspertize Yönlendir</Text>
+                  <Text style={styles.prepareReportButtonText}>
+                    📝 {request.requestType === 'DETAILED' ? 'Detaylı Ekspertiz Raporunu Hazırla' : 'Ön Ekspertiz Raporunu Hazırla'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -353,16 +417,32 @@ const RequestDetailScreen = ({ route, navigation }) => {
                   style={styles.reviewButton}
                   onPress={() => navigation.navigate('ReviewCreate', { 
                     requestId: request.id, 
-                    expertName: request.selectedExpert?.name 
+                    expertName: request.selectedExpert?.companyName || request.selectedExpert?.name 
                   })}
                 >
-                  <Text style={styles.reviewButtonText}>⭐ Hizmeti Değerlendir</Text>
+                  <Text style={styles.reviewButtonText}>⭐ Hizmeti Değerlendir (1-5 Yıldız)</Text>
                 </TouchableOpacity>
               )}
             </View>
           )}
 
-          {user?.role === 'EXPERT' && request.status === 'PENDING' && (
+          {(isOwner || user?.role === 'ADMIN' || (user?.role === 'EXPERT' && request.selectedExpertId === user?.id)) && request.review && (
+            <View style={styles.reviewCard}>
+              <Text style={styles.sectionTitle}>⭐ {isOwner ? 'Değerlendirmeniz' : 'Alıcı Değerlendirmesi'}</Text>
+              <View style={styles.reviewScoreRow}>
+                <Text style={styles.reviewStars}>{getStars(request.review.rating)}</Text>
+                <Text style={styles.reviewScore}>{request.review.rating} / 5</Text>
+              </View>
+              {request.review.comment ? (
+                <Text style={styles.reviewComment}>"{request.review.comment}"</Text>
+              ) : null}
+              <Text style={styles.reviewDate}>
+                {request.review.createdAt ? new Date(request.review.createdAt).toLocaleDateString('tr-TR') : ''}
+              </Text>
+            </View>
+          )}
+
+          {user?.role === 'EXPERT' && request.status === 'PENDING' && !request.selectedExpertId && (
             <View style={styles.quoteForm}>
               <Text style={styles.formTitle}>Teklif Ver</Text>
               
@@ -484,6 +564,11 @@ const styles = StyleSheet.create({
   dateText: {
     color: '#64748b',
     fontSize: 12,
+  },
+  vehicleUrlText: {
+    color: '#38bdf8',
+    fontSize: 14,
+    textDecorationLine: 'underline',
   },
   section: {
     marginBottom: 16,
@@ -678,43 +763,48 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
   },
-  redirectButton: {
-    backgroundColor: '#334155',
-    borderRadius: 16,
-    padding: 20,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#475569',
-  },
-  redirectButtonText: {
+  firmRatingText: {
     color: '#e2e8f0',
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  firmRatingStars: {
+    color: '#eab308',
+  },
+  reviewCard: {
+    backgroundColor: '#1e293b',
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: '#eab308',
+  },
+  reviewScoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  reviewStars: {
+    color: '#eab308',
+    fontSize: 24,
+  },
+  reviewScore: {
+    color: '#fde047',
     fontSize: 16,
     fontWeight: 'bold',
   },
-  redirectedNotice: {
-    backgroundColor: '#0f172a',
-    borderRadius: 12,
-    padding: 16,
-    marginTop: 16,
-    borderWidth: 1,
-    borderColor: '#38bdf8',
-  },
-  redirectedTitle: {
-    color: '#38bdf8',
+  reviewComment: {
+    color: '#e2e8f0',
     fontSize: 14,
-    fontWeight: 'bold',
-    marginBottom: 8,
-  },
-  redirectedText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  redirectedReason: {
-    color: '#94a3b8',
-    fontSize: 12,
-    marginTop: 4,
+    lineHeight: 20,
     fontStyle: 'italic',
+  },
+  reviewDate: {
+    color: '#64748b',
+    fontSize: 12,
+    marginTop: 10,
   },
   smallPdfButton: {
     marginTop: 16,

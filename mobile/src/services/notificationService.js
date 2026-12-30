@@ -153,7 +153,9 @@ export const setupNotificationListeners = () => {
     const notification = response?.notification;
     persistNotification(notification).catch(() => {});
     const data = notification?.request?.content?.data || {};
-    if (data.requestId) {
+    if (data.tab) {
+      navigate('AdminDashboard', { initialTab: data.tab });
+    } else if (data.requestId) {
       navigate('RequestDetail', { requestId: data.requestId });
     }
   });

@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "com.mobil.expertiz.app.main",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#0f172a",
         "foregroundImage": "./assets/android-icon-foreground.png"

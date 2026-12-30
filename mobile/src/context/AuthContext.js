@@ -77,7 +77,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const register = async (email, password, name, phone, tcNo, city, role, taxOffice, taxNumber, companyName) => {
+  const register = async (email, password, name, phone, tcNo, city, role, taxOffice, taxNumber, companyName, acceptedDeclaration) => {
     try {
       const response = await apiClient.post('/auth/register', {
         email,
@@ -89,7 +89,8 @@ export const AuthProvider = ({ children }) => {
         role,
         taxOffice,
         taxNumber,
-        companyName
+        companyName,
+        acceptedDeclaration
       });
       const { token, user: userData } = response.data;
 

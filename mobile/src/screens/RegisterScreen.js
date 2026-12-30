@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, 
   Text, 
@@ -15,8 +15,15 @@ import {
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../context/AuthContext';
+import apiClient from '../api/client';
 
 import { validateTcKimlikNo } from '../utils/tcKimlik';
+import {
+  BUYER_DECLARATION_TITLE,
+  BUYER_DECLARATION_TEXT,
+  EXPERT_DECLARATION_TITLE,
+  EXPERT_DECLARATION_TEXT
+} from '../utils/declarations';
 
 const RegisterScreen = ({ navigation }) => {
   const [name, setName] = useState('');
@@ -31,7 +38,30 @@ const RegisterScreen = ({ navigation }) => {
   const [companyName, setCompanyName] = useState('');
   const [isAgreed, setIsAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [declarations, setDeclarations] = useState({
+    buyerTitle: BUYER_DECLARATION_TITLE,
+    buyerText: BUYER_DECLARATION_TEXT,
+    expertTitle: EXPERT_DECLARATION_TITLE,
+    expertText: EXPERT_DECLARATION_TEXT
+  });
   const { register } = useAuth();
+
+  useEffect(() => {
+    let active = true;
+    apiClient.get('/settings/declarations')
+      .then((response) => {
+        const data = response.data;
+        if (!active || !data) return;
+        setDeclarations((prev) => ({
+          buyerTitle: data.buyerTitle || prev.buyerTitle,
+          buyerText: data.buyerText || prev.buyerText,
+          expertTitle: data.expertTitle || prev.expertTitle,
+          expertText: data.expertText || prev.expertText
+        }));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const handleRegister = async () => {
     if (!name.trim() || !email.trim() || !phone.trim() || !password || !city.trim()) {
@@ -67,12 +97,12 @@ const RegisterScreen = ({ navigation }) => {
     }
 
     if (!isAgreed) {
-      Alert.alert('Hata', 'Lütfen kayıt sözleşmesini onaylayın.');
+      Alert.alert('Hata', 'Lütfen Kabul ve Beyan Formu\'nu okuyup onaylayın.');
       return;
     }
 
     setLoading(true);
-    const result = await register(email, password, name, phone, tcNo, city, role, taxOffice, taxNumber, companyName);
+    const result = await register(email, password, name, phone, tcNo, city, role, taxOffice, taxNumber, companyName, true);
     setLoading(false);
 
     if (!result.success) {
@@ -215,14 +245,23 @@ const RegisterScreen = ({ navigation }) => {
               </TouchableOpacity>
             </View>
 
+            <View style={styles.declarationBox}>
+              <Text style={styles.declarationTitle}>
+                {role === 'EXPERT' ? declarations.expertTitle : declarations.buyerTitle}
+              </Text>
+              <Text style={styles.declarationText}>
+                {role === 'EXPERT' ? declarations.expertText : declarations.buyerText}
+              </Text>
+            </View>
+
             <TouchableOpacity style={styles.checkboxContainer} onPress={() => setIsAgreed(!isAgreed)}>
               <View style={[styles.checkbox, isAgreed && styles.checkboxChecked]}>
                 {isAgreed && <Text style={styles.checkmark}>✓</Text>}
               </View>
               <Text style={styles.checkboxLabel}>
-                {role === 'EXPERT' 
-                  ? 'Ekspertiz Sözleşmesi: Yaptığım raporların doğruluğunu kabul ediyorum ve bu raporlardan kendimin sorumlu olduğunu onaylıyorum.' 
-                  : 'Girdiğim bilgilerin doğruluğunu kabul ediyorum ve sorumluluğun bende olduğunu onaylıyorum.'}
+                {role === 'EXPERT'
+                  ? 'Ekspertiz Firması Kabul ve Beyan Formu\'nu okudum, anladım ve tüm sorumluluğun bana ait olduğunu kabul ediyorum.'
+                  : 'Araç Sahibi Kabul ve Beyan Formu\'nu okudum, anladım; işlemin ön ekspertiz olduğunu ve tüm sorumluluğun bana ait olduğunu kabul ediyorum.'}
               </Text>
             </TouchableOpacity>
 
@@ -364,6 +403,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
     marginTop: 10,
+  },
+  declarationBox: {
+    backgroundColor: '#1e293b',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#334155',
+    padding: 14,
+    marginTop: 4,
+  },
+  declarationTitle: {
+    color: '#38bdf8',
+    fontWeight: 'bold',
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  declarationText: {
+    color: '#cbd5e1',
+    fontSize: 12,
+    lineHeight: 18,
   },
   checkbox: {
     width: 24,

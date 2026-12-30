@@ -236,10 +236,32 @@ const UserDetailScreen = ({ route, navigation }) => {
           )}
 
           {!isEditing && (
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Kayıt Tarihi</Text>
-              <Text style={styles.infoValue}>{new Date(user.createdAt).toLocaleDateString('tr-TR')}</Text>
-            </View>
+            <>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Kayıt Tarihi</Text>
+                <Text style={styles.infoValue}>{new Date(user.createdAt).toLocaleDateString('tr-TR')}</Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Beyan Kabul Tarihi</Text>
+                <Text style={styles.infoValue}>
+                  {user.declarationAcceptedAt
+                    ? new Date(user.declarationAcceptedAt).toLocaleString('tr-TR')
+                    : 'Belirtilmedi'}
+                </Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Beyan Sürümü</Text>
+                <Text style={styles.infoValue}>{user.declarationVersion || 'Belirtilmedi'}</Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Kabul Edilen Beyan Formu</Text>
+                <Text style={[styles.infoValue, { flex: 1, textAlign: 'right', marginLeft: 12 }]}>
+                  {user.role === 'EXPERT'
+                    ? 'Ekspertiz Firması Kabul ve Beyan Formu'
+                    : 'Araç Sahibi Kabul ve Beyan Formu'}
+                </Text>
+              </View>
+            </>
           )}
         </View>
 

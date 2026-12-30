@@ -13,9 +13,12 @@ import {
     getSystemSettings,
     updateSystemSetting,
     getAdminPayments,
-    approvePayment
+    approvePayment,
+    getBalances,
+    payBalance
 } from '../controllers/admin.controller';
 import { authenticate, authorizeRole } from '../middlewares/auth.middleware';
+import { getPublicDeclarations, updateDeclarations } from '../controllers/declaration.controller';
 
 const router = Router();
 
@@ -37,7 +40,13 @@ router.get('/requests/:id/pdf', getRequestPDF);
 // Financial & System Settings
 router.get('/settings', getSystemSettings);
 router.put('/settings', updateSystemSetting);
+router.get('/declarations', getPublicDeclarations);
+router.put('/declarations', updateDeclarations);
 router.get('/payments', getAdminPayments);
 router.put('/payments/:id/approve', approvePayment);
+
+// Eksper bakiyeleri (Bakiye Bekleyenler / Bakiyesi Ödenenler)
+router.get('/balances', getBalances);
+router.put('/balances/:id/pay', payBalance);
 
 export default router;

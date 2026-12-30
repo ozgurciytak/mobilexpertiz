@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import { prisma } from '../lib/prisma';
 import { validateTcKimlikNo } from '../utils/tcKimlik';
+import { getExpertRating, getExpertRatingsMap } from '../utils/ratings';
 
 // Expo push token formatı doğrulaması
 const isValidPushToken = (token: unknown): token is string =>
@@ -65,6 +66,12 @@ export const getProfile = async (req: Request, res: Response): Promise<void> => 
     if (!user) {
        res.status(404).json({ error: 'User not found' });
        return;
+    }
+
+    if (user.role === 'EXPERT') {
+      const summary = await getExpertRating(user.id);
+      res.status(200).json({ ...user, ...summary });
+      return;
     }
 
     res.status(200).json(user);
@@ -165,6 +172,9 @@ export const deleteProfile = async (req: Request, res: Response): Promise<void> 
     // Güvenli İlişkisel Silme (Transaction)
     // Foreign key constraint (P2003) hatasını önlemek için ilişkili kayıtlar sırayla temizlenir
     await prisma.$transaction(async (tx) => {
+      // 0. Bildirimler
+      await tx.notification.deleteMany({ where: { userId } });
+
       // 1. Destek mesajları ve talepleri
       await tx.supportMessage.deleteMany({
         where: { OR: [{ senderId: userId }, { request: { userId } }] }
@@ -176,13 +186,16 @@ export const deleteProfile = async (req: Request, res: Response): Promise<void> 
         where: { OR: [{ userId }, { expertId: userId }] }
       });
 
-      // 3. Ödemeler
+      // 3. Ödemeler (kullanıcıya ait) — taleplere bağlı ödemeler aşağıda temizlenir
       await tx.payment.deleteMany({ where: { userId } });
 
       // 4. Uzman olarak verdiği teklifler
       await tx.quote.deleteMany({ where: { expertId: userId } });
 
-      // 5. Kullanıcının taleplerine bağlı teklifler ve raporlar
+      // 5. Uzman bakiyeleri (bu uzmanın hakedişleri)
+      await tx.expertBalance.deleteMany({ where: { expertId: userId } });
+
+      // 6. Kullanıcının taleplerine bağlı teklifler, raporlar, ödemeler ve bakiyeler
       const userRequests = await tx.expertiseRequest.findMany({
         where: { userId },
         select: { id: true }
@@ -193,19 +206,25 @@ export const deleteProfile = async (req: Request, res: Response): Promise<void> 
         await tx.report.deleteMany({ where: { requestId: { in: requestIds } } });
         await tx.quote.deleteMany({ where: { requestId: { in: requestIds } } });
         await tx.review.deleteMany({ where: { requestId: { in: requestIds } } });
+        await tx.payment.deleteMany({ where: { requestId: { in: requestIds } } });
+        await tx.expertBalance.deleteMany({ where: { requestId: { in: requestIds } } });
+        // Önce detaylı alt talepler silinir (self-relation güvenliği)
+        await tx.expertiseRequest.deleteMany({
+          where: { id: { in: requestIds }, parentRequestId: { not: null } }
+        });
         await tx.expertiseRequest.deleteMany({ where: { id: { in: requestIds } } });
       }
 
-      // 6. Uzman olarak yazdığı diğer raporlar
+      // 7. Uzman olarak yazdığı diğer raporlar
       await tx.report.deleteMany({ where: { expertId: userId } });
 
-      // 7. Uzman olarak atandığı diğer talepler varsa bağlantısını çöz
+      // 8. Uzman olarak atandığı diğer talepler varsa bağlantısını çöz
       await tx.expertiseRequest.updateMany({
         where: { selectedExpertId: userId },
         data: { selectedExpertId: null, status: 'PENDING' }
       });
 
-      // 8. Son olarak kullanıcı hesabını kalıcı olarak sil
+      // 9. Son olarak kullanıcı hesabını kalıcı olarak sil
       await tx.user.delete({ where: { id: userId } });
     });
 
@@ -253,7 +272,7 @@ export const getAllUsers = async (req: Request, res: Response): Promise<void> =>
       }
     });
 
-    const transformedUsers = users.map(user => {
+    const transformedUsers = await Promise.all(users.map(async (user) => {
       let remainingDays = null;
       if (user.subscriptionEndDate) {
         const diff = new Date(user.subscriptionEndDate).getTime() - new Date().getTime();
@@ -265,9 +284,15 @@ export const getAllUsers = async (req: Request, res: Response): Promise<void> =>
         remainingDays,
         lastPaymentDate: user.payments?.[0]?.createdAt || null
       };
-    });
+    }));
 
-    res.status(200).json(transformedUsers);
+    const expertIds = transformedUsers.filter((u) => u.role === 'EXPERT').map((u) => u.id);
+    const ratingsMap = expertIds.length > 0 ? await getExpertRatingsMap(expertIds) : {};
+    const usersWithRatings = transformedUsers.map((u) =>
+      u.role === 'EXPERT' ? { ...u, ...(ratingsMap[u.id] || { ratingAvg: null, ratingCount: 0 }) } : u
+    );
+
+    res.status(200).json(usersWithRatings);
   } catch (error) {
     console.error('getAllUsers error', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -311,8 +336,77 @@ export const approveExpert = async (req: Request, res: Response): Promise<void> 
   }
 };
 
-export const updateSubscription = async (req: Request, res: Response): Promise<void> => {
-    try {
+// Araç sahibinin bölgesindeki onaylı ekspertiz firmalarını listeler
+export const listApprovedExperts = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const city = typeof req.query.city === 'string' ? req.query.city.trim() : '';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+
+    const now = new Date();
+    // Yalnızca aboneliği aktif ve süresi dolmamış, onaylı firmalar araç sahiplerine listelenir
+    const experts = await prisma.user.findMany({
+      where: {
+        role: 'EXPERT',
+        isApproved: true,
+        isBlocked: false,
+        subscriptionActive: true,
+        OR: [{ subscriptionEndDate: null }, { subscriptionEndDate: { gt: now } }]
+      },
+      select: {
+        id: true,
+        name: true,
+        companyName: true,
+        city: true,
+        phone: true,
+        taxOffice: true,
+        taxNumber: true,
+        _count: { select: { reviewsReceived: true } }
+      },
+      orderBy: [{ companyName: 'asc' }, { name: 'asc' }],
+      take: 200
+    });
+
+    const ratingsMap = await getExpertRatingsMap(experts.map((e) => e.id));
+
+    const norm = (value: unknown) =>
+      String(value || '')
+        .toLocaleLowerCase('tr-TR')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const tokens = city
+      .split(/[\/,\-]/)
+      .map((t) => norm(t))
+      .filter(Boolean);
+    const query = norm(q);
+
+    const filtered = experts.filter((expert) => {
+      const expertCity = norm(expert.city);
+      const expertName = norm(`${expert.companyName || ''} ${expert.name || ''}`);
+
+      const cityMatch =
+        tokens.length === 0 ||
+        tokens.some(
+          (token) =>
+            (expertCity && expertCity.includes(token)) ||
+            (expertCity && token.includes(expertCity))
+        );
+      const queryMatch = !query || expertName.includes(query) || expertCity.includes(query);
+
+      return cityMatch && queryMatch;
+    }).map((expert) => ({
+      ...expert,
+      ...(ratingsMap[expert.id] || { ratingAvg: null, ratingCount: 0 })
+    }));
+
+    res.status(200).json(filtered);
+  } catch (error) {
+    console.error('listApprovedExperts error', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+export const updateSubscription = async (req: Request, res: Response): Promise<void> => {    try {
         const { id } = req.params;
         const { subscriptionActive, days } = req.body;
 

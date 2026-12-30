@@ -93,16 +93,17 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
           console.error('QR Code generation error:', err);
       }
 
-      // 1. Header with Logo (Left) and QR (Right)
-      try {
-        const logoPath = getAssetPath('logo.png');
-        if (fs.existsSync(logoPath)) {
-          doc.image(logoPath, 50, 40, { width: 50 });
-        }
-      } catch (e) {}
+      const request = reportData.request || {};
+      const user = request.user || {};
+      const expert = reportData.expert || {};
+      const firmName = expert.companyName || expert.name || 'Ekspertiz Firması';
+      const isDetailedReport = request.requestType === 'DETAILED';
+      const reportTitle = isDetailedReport ? 'Detaylı Ekspertiz Raporu' : 'Ön Ekspertiz Raporu';
 
-      doc.fillColor('#1e293b').fontSize(18).font('Roboto-Bold').text('Mobil Expertiz', 110, 45, { align: 'left' });
-      doc.fontSize(9).font('Roboto').fillColor('#64748b').text('Profesyonel Ekspertiz ve Denetim', 110, 65, { align: 'left' });
+      // 1. Antet: firma ünvanı (sol) ve QR doğrulama (sağ)
+      doc.fillColor('#1e293b').fontSize(18).font('Roboto-Bold').text(firmName, 50, 42, { align: 'left', width: 400 });
+      const firmContact = [expert.city, expert.phone].filter(Boolean).join(' • ');
+      doc.fontSize(9).font('Roboto').fillColor('#64748b').text(firmContact || 'Yetkili Ekspertiz Firması', 50, 66, { align: 'left', width: 400 });
       
       if (qrCodeBuffer) {
         doc.image(qrCodeBuffer, 480, 25, { width: 60 });
@@ -112,12 +113,8 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
       doc.strokeColor('#cbd5e1').lineWidth(1).moveTo(50, 105).lineTo(560, 105).stroke();
       doc.moveDown(3);
 
-      doc.fillColor('black').fontSize(16).font('Roboto-Bold').text('Ekspertiz Raporu', 50, 125, { align: 'left' });
+      doc.fillColor('black').fontSize(16).font('Roboto-Bold').text(reportTitle, 50, 125, { align: 'left' });
       doc.moveDown(0.5);
-      
-      const request = reportData.request || {};
-      const user = request.user || {};
-      const expert = reportData.expert || {};
       
       doc.fontSize(11).font('Roboto-Bold').text('Araç ve Müşteri Bilgileri:', 50, doc.y, { align: 'left', underline: true });
       doc.moveDown(0.3);
@@ -132,11 +129,23 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
       doc.fontSize(10).font('Roboto-Bold').text('Müşteri:', 50, doc.y, { continued: true });
       doc.font('Roboto').text(` ${user.name || 'Belirtilmedi'} (${user.phone || ''})`);
 
+      if (request.vehicleInfo) {
+        doc.fontSize(10).font('Roboto-Bold').text('Araç Bilgisi:', 50, doc.y, { continued: true });
+        doc.font('Roboto').text(` ${request.vehicleInfo}`);
+      }
+      if (request.vehicleUrl) {
+        doc.fontSize(10).font('Roboto-Bold').fillColor('#1e293b').text('İlan Linki:', 50, doc.y, { continued: true });
+        doc.font('Roboto').fillColor('#0284c7').text(` ${request.vehicleUrl}`, { link: request.vehicleUrl, underline: true });
+        doc.fillColor('#1e293b');
+      }
+
       doc.moveDown(0.5);
       doc.fontSize(11).font('Roboto-Bold').text('Ekspertiz Sorumlusu:', 50, doc.y, { align: 'left', underline: true });
       doc.moveDown(0.3);
-      doc.fontSize(10).font('Roboto-Bold').text('Uzman:', 50, doc.y, { continued: true });
-      doc.font('Roboto').text(` ${expert.name || 'Bilinmiyor'}${expert.companyName ? ` (${expert.companyName})` : ''}`);
+      doc.fontSize(10).font('Roboto-Bold').text('Firma:', 50, doc.y, { continued: true });
+      doc.font('Roboto').text(` ${firmName}`);
+      doc.fontSize(10).font('Roboto-Bold').text('Firma Yetkilisi:', 50, doc.y, { continued: true });
+      doc.font('Roboto').text(` ${reportData.authorizedName || expert.name || 'Bilinmiyor'}`);
       doc.fontSize(10).font('Roboto-Bold').text('Uzman Tel:', 50, doc.y, { continued: true });
       doc.font('Roboto').text(` ${expert.phone || 'Bilinmiyor'}`);
       doc.fontSize(10).font('Roboto-Bold').text('Rapor Tarihi:', 50, doc.y, { continued: true });
@@ -156,7 +165,10 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
       doc.moveDown();
 
       if (reportData.vehicleParts) {
-          doc.fontSize(13).font('Roboto-Bold').fillColor('black').text('Rapor Sonucu:', 50, doc.y, { align: 'left' });
+          doc.fontSize(13).font('Roboto-Bold').fillColor('black').text(
+              isDetailedReport ? 'Rapor Sonucu:' : 'Görünen Yerler (Kaporta) Durumu:',
+              50, doc.y, { align: 'left' }
+          );
           doc.moveDown(1);
           
           try {
@@ -185,6 +197,14 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
                       }
                       
                       const currentRowY = doc.y;
+                      const hasRowImage = rowItems.some(([_, d]) => {
+                          const v = d as any;
+                          return typeof v === 'object' && v !== null && Boolean(v.imageUrl);
+                      });
+                      const hasRowNotes = rowItems.some(([_, d]) => {
+                          const v = d as any;
+                          return typeof v === 'object' && v !== null && Boolean(v.notes);
+                      });
 
                       rowItems.forEach((item, idx) => {
                           const [part, data] = item;
@@ -193,7 +213,8 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
                           const status = typeof val === 'object' ? val.status : data;
                           
                           doc.fontSize(9).font('Roboto-Bold').fillColor('#1e293b').text(`${part}:`, x, currentRowY, { width: colWidth - 10, align: 'left' });
-                          const statusColor = status === 'Değişen' ? '#ef4444' : (status === 'Orijinal' ? '#22c55e' : '#f59e0b');
+                          const statusText = String(status || '');
+                          const statusColor = statusText.includes('Değişen') ? '#ef4444' : (statusText.includes('Orijinal') ? '#22c55e' : '#f59e0b');
                           doc.fillColor(statusColor).font('Roboto').text(`${status}`, x, currentRowY + 11, { width: colWidth - 10, align: 'left' });
                           
                           if (typeof val === 'object' && val.notes) {
@@ -224,7 +245,7 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
                           }
                       }
 
-                      doc.y = currentRowY + 45 + imgHeight + 25;
+                      doc.y = currentRowY + (hasRowImage ? 45 + imgHeight + 25 : (hasRowNotes ? 52 : 32));
                   }
               }
           } catch (e) {
@@ -242,7 +263,7 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
           if (links.length > 0) {
               if (doc.y > 680) doc.addPage();
               doc.moveDown(1);
-              doc.fontSize(13).font('Roboto-Bold').fillColor('black').text('Genel Görseller ve Ek Belgeler:', 50, doc.y, { align: 'left' });
+              doc.fontSize(13).font('Roboto-Bold').fillColor('black').text('Rapor Fotoğrafları ve Ek Belgeler:', 50, doc.y, { align: 'left' });
               doc.moveDown(0.5);
 
               for (const link of links) {
@@ -271,8 +292,17 @@ export const createReportPDFBuffer = (reportData: any): Promise<Buffer> => {
           }
       }
 
+      // Rapor sonu: firma yetkilisinin adı sağ altta
+      if (doc.y > 620) doc.addPage();
       doc.moveDown(2);
-      doc.fontSize(9).fillColor('#94a3b8').font('Roboto').text(`Bu rapor ${expert.companyName || expert.name || 'Uzman'} tarafından dijital ortamda mühürlenerek üretilmiştir.`, 50, doc.y, { align: 'left' });
+      const signAuthorized = reportData.authorizedName || expert.name || 'Firma Yetkilisi';
+      doc.fontSize(11).font('Roboto').fillColor('#1e293b').text('Saygılarımızla,', 50, doc.y, { width: 510, align: 'right' });
+      doc.fontSize(13).font('Roboto-Bold').fillColor('#0f172a').text(signAuthorized, 50, doc.y + 2, { width: 510, align: 'right' });
+      doc.fontSize(10).font('Roboto').fillColor('#475569').text(firmName, 50, doc.y + 2, { width: 510, align: 'right' });
+      doc.fontSize(8).fillColor('#94a3b8').text(`${reportTitle} • ${firmName} sorumluluğunda düzenlenmiştir.`, 50, doc.y + 4, { width: 510, align: 'right' });
+
+      doc.moveDown(2);
+      doc.fontSize(9).fillColor('#94a3b8').font('Roboto').text(`Bu rapor ${firmName} tarafından dijital ortamda mühürlenerek üretilmiştir.`, 50, doc.y, { align: 'left' });
   
       doc.end();
     });
@@ -320,6 +350,8 @@ export const createUserProfilePDFBuffer = (userData: any): Promise<Buffer> => {
             addField(doc, 'Abonelik Bitiş', formatDate(userData.subscriptionEndDate));
         }
         addField(doc, 'Kayıt Tarihi', formatDate(userData.createdAt));
+        addField(doc, 'Beyan Kabul Tarihi', userData.declarationAcceptedAt ? formatDate(userData.declarationAcceptedAt) : '-');
+        addField(doc, 'Beyan Sürümü', userData.declarationVersion || '-');
 
         doc.end();
     });

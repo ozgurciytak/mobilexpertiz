@@ -17,6 +17,8 @@ import uploadRoutes from './routes/upload.routes';
 import paymentRoutes from './routes/payment.routes';
 import supportRoutes from './routes/support.routes';
 import adminRoutes from './routes/admin.routes';
+import settingsRoutes from './routes/settings.routes';
+import notificationRoutes from './routes/notification.routes';
 import { verifyReportJson, verifyReportPage } from './controllers/verify.controller';
 
 const app = express();
@@ -107,6 +109,8 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Public QR doğrulama (JSON + sunucu tarafı HTML sayfası)
 app.get('/api/verify-report/:requestId', verifyLimiter, verifyReportJson);
@@ -114,6 +118,28 @@ app.get('/verify-report/:requestId', verifyLimiter, verifyReportPage);
 
 // Serve static files from uploads directory
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+
+// Legal pages (Google Play Privacy Policy & Terms URLs)
+const legalDirCandidates = [
+  path.resolve(__dirname, './assets/legal'),
+  path.resolve(__dirname, '../src/assets/legal'),
+  path.resolve(process.cwd(), 'src/assets/legal'),
+];
+const legalDir = legalDirCandidates.find((p) => {
+  try {
+    return require('fs').existsSync(p);
+  } catch {
+    return false;
+  }
+});
+if (legalDir) {
+  app.get('/privacy.html', (_req, res) => res.sendFile(path.join(legalDir, 'privacy.html')));
+  app.get('/terms.html', (_req, res) => res.sendFile(path.join(legalDir, 'terms.html')));
+  app.get('/privacy', (_req, res) => res.sendFile(path.join(legalDir, 'privacy.html')));
+  app.get('/terms', (_req, res) => res.sendFile(path.join(legalDir, 'terms.html')));
+  app.get('/style.css', (_req, res) => res.sendFile(path.join(legalDir, 'style.css')));
+  app.use('/assets', express.static(path.join(legalDir, 'assets')));
+}
 
 // Health check
 app.get('/health', (req, res) => {
