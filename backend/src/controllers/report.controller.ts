@@ -26,7 +26,8 @@ export const createReport = async (req: Request, res: Response): Promise<void> =
         }
 
         const request = await prisma.expertiseRequest.findUnique({
-            where: { id: Number(requestId) }
+            where: { id: Number(requestId) },
+            include: { inspector: { select: { name: true } } }
         });
 
         if (!request || request.selectedExpertId !== expertId) {
@@ -57,8 +58,13 @@ export const createReport = async (req: Request, res: Response): Promise<void> =
         const isRedirecting = cleanRedirectedTo.length > 0;
         const cleanRedirectReason = typeof redirectReason === 'string' ? redirectReason.trim() : '';
 
-        // Rapor anteti firma ünvanıyla düzenlenir; rapor sonunda sağ altta firma yetkilisinin adı yer alır
+        // Rapor anteti firma ünvanıyla düzenlenir; rapor sonunda sağ altta yetkili kişinin adı (varsayılan: Burhan Fidan) yer alır
         const cleanAuthorized = typeof authorizedName === 'string' ? authorizedName.trim() : '';
+        const defaultInspector = request.inspector?.name || (await prisma.inspector.findFirst({
+            where: { isActive: true },
+            orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
+            select: { name: true }
+        }))?.name || 'Burhan Fidan';
         const cleanOfferNote = typeof detailedOfferNote === 'string' ? detailedOfferNote.trim() : '';
         const cleanOfferLink = typeof detailedOfferLink === 'string' ? detailedOfferLink.trim() : '';
         const hasDetailedOffer = request.requestType === 'PRE' && Boolean(cleanOfferNote || cleanOfferLink);
@@ -76,7 +82,7 @@ export const createReport = async (req: Request, res: Response): Promise<void> =
                     content,
                     documentUrls,
                     vehicleParts: vehicleParts || null, // Optional detailed parts data
-                    authorizedName: cleanAuthorized || expert?.name || '',
+                    authorizedName: cleanAuthorized || defaultInspector || expert?.name || '',
                     detailedOfferNote: hasDetailedOffer ? cleanOfferNote || null : null,
                     detailedOfferLink: hasDetailedOffer ? cleanOfferLink || null : null,
                     detailedOfferStatus: hasDetailedOffer ? 'PROPOSED' : 'NONE'

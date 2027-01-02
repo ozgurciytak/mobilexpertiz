@@ -210,6 +210,23 @@ const RequestDetailScreen = ({ route, navigation }) => {  const { requestId } = 
               <Text style={styles.sectionContent}>{request.requestType === 'DETAILED' ? 'Detaylı Ekspertiz' : 'Ön Ekspertiz'}</Text>
             </View>
 
+            {(request.district || request.appointmentDate || request.inspector) ? (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Randevu & Yetkili Bilgileri</Text>
+                {request.district ? (
+                  <Text style={styles.sectionContent}>📍 Bölge: {request.city || 'İstanbul'} / {request.district}</Text>
+                ) : null}
+                {request.appointmentDate ? (
+                  <Text style={styles.sectionContent}>
+                    📅 Randevu: {request.appointmentDate.split('-').reverse().join('.')}{request.appointmentSlot ? ` • ⏰ ${request.appointmentSlot}` : ''}
+                  </Text>
+                ) : null}
+                <Text style={styles.sectionContent}>
+                  👨‍🔧 Ön Ekspertiz Yetkilisi: {request.inspector?.name || 'Burhan Fidan'}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Açıklama</Text>
               <Text style={styles.sectionContent}>{request.description}</Text>
@@ -265,6 +282,14 @@ const RequestDetailScreen = ({ route, navigation }) => {  const { requestId } = 
             <View style={[styles.detailCard, { borderLeftWidth: 5, borderLeftColor: '#8b5cf6' }]}>
               <Text style={styles.sectionTitle}>➡️ Yönlendirme Bilgisi</Text>
               <Text style={styles.sectionContent}><Text style={{ fontWeight: 'bold' }}>Yönlendirilen Yer:</Text> {request.redirectedTo}</Text>
+              {request.partnerBranch ? (
+                <>
+                  <Text style={[styles.sectionContent, { marginTop: 4 }]}><Text style={{ fontWeight: 'bold' }}>Şube Adresi:</Text> {request.partnerBranch.address}</Text>
+                  {request.partnerBranch.phone ? (
+                    <Text style={[styles.sectionContent, { marginTop: 4 }]}><Text style={{ fontWeight: 'bold' }}>Telefon:</Text> {request.partnerBranch.phone}</Text>
+                  ) : null}
+                </>
+              ) : null}
               {request.redirectReason ? (
                 <Text style={[styles.sectionContent, { marginTop: 6 }]}><Text style={{ fontWeight: 'bold' }}>Neden:</Text> {request.redirectReason}</Text>
               ) : null}
@@ -392,6 +417,7 @@ const RequestDetailScreen = ({ route, navigation }) => {  const { requestId } = 
                     vehicleUrl: request.vehicleUrl,
                     description: request.description,
                     companyName: request.selectedExpert?.companyName || '',
+                    inspectorName: request.inspector?.name || 'Burhan Fidan',
                   })}
                 >
                   <Text style={styles.prepareReportButtonText}>

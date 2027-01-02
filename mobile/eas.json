@@ -9,13 +9,25 @@
       "distribution": "internal"
     },
     "preview": {
+      "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "ios": {
+        "image": "macos-sequoia-15.6-xcode-26.2"
       }
     },
-    "production": {}
+    "production": {
+      "ios": {
+        "image": "macos-sequoia-15.6-xcode-26.2"
+      }
+    }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6854169551"
+      }
+    }
   }
 }

@@ -152,6 +152,10 @@ model ExpertiseRequest {
   vehicleInfo      String? 
   vehicleUrl       String?       // Araç ilan linki (varsa)
   location         String
+  city             String?
+  district         String?
+  appointmentDate  String?       // YYYY-MM-DD (yalnızca Cumartesi/Pazar)
+  appointmentSlot  String?       // 10:00-12:00, 12:00-14:00, 14:00-16:00, 16:00-18:00, 18:00-20:00
   plate            String?       // New field for License Plate
   chassisNumber    String?       // New field for Chassis Number / VIN
   status           RequestStatus @default(PENDING)
@@ -163,6 +167,10 @@ model ExpertiseRequest {
   user             User          @relation("UserRequests", fields: [userId], references: [id])
   selectedExpertId Int?
   selectedExpert   User?         @relation("ExpertRequests", fields: [selectedExpertId], references: [id])
+  inspectorId      Int?
+  inspector        Inspector?    @relation(fields: [inspectorId], references: [id], onDelete: SetNull)
+  partnerBranchId  Int?
+  partnerBranch    PartnerBranch? @relation(fields: [partnerBranchId], references: [id], onDelete: SetNull)
   parentRequestId  Int?
   parentRequest    ExpertiseRequest?  @relation("DetailedFrom", fields: [parentRequestId], references: [id], onDelete: SetNull)
   detailedRequests ExpertiseRequest[] @relation("DetailedFrom")
@@ -256,4 +264,55 @@ model Review {
 model SystemSetting {
   key   String @id
   value String
+}
+
+model DistrictPricing {
+  id              Int            @id @default(autoincrement())
+  city            String         @default("İstanbul")
+  district        String
+  price           Float          @default(2000)
+  isActive        Boolean        @default(true)
+  inspectorId     Int?
+  inspector       Inspector?     @relation(fields: [inspectorId], references: [id], onDelete: SetNull)
+  partnerBranchId Int?
+  partnerBranch   PartnerBranch? @relation(fields: [partnerBranchId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([city, district])
+}
+
+model ClosedDate {
+  id        Int      @id @default(autoincrement())
+  date      String   @unique // YYYY-MM-DD
+  reason    String?
+  createdAt DateTime @default(now())
+}
+
+model Inspector {
+  id               Int               @id @default(autoincrement())
+  name             String
+  phone            String?
+  isDefault        Boolean           @default(false)
+  isActive         Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  requests         ExpertiseRequest[]
+  districtPricings DistrictPricing[]
+}
+
+model PartnerBranch {
+  id               Int               @id @default(autoincrement())
+  title            String
+  city             String            @default("İstanbul")
+  district         String
+  address          String
+  phone            String?
+  isActive         Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  requests         ExpertiseRequest[]
+  districtPricings DistrictPricing[]
 }

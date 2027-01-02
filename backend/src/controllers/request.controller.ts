@@ -5,6 +5,14 @@ import { createRequestDetailPDFBuffer } from '../services/pdf.service';
 import { getNumberSetting, getFeeSettingKey } from '../utils/settings';
 import { notifyAdmins, notifyUser } from '../services/notify.service';
 import { getExpertRating } from '../utils/ratings';
+import {
+  SUPPORTED_CITY,
+  APPOINTMENT_SLOTS,
+  MAX_DAILY_APPOINTMENTS,
+  isWeekendDate,
+  getTodayIstanbulDateStr,
+} from '../utils/istanbul';
+import { ensureBookingDefaults } from '../utils/seedBookingData';
 
 export const createRequest = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -14,17 +22,122 @@ export const createRequest = async (req: Request, res: Response): Promise<void> 
        return;
     }
 
-    const { title, description, vehicleInfo, vehicleUrl, location, plate, chassisNumber, selectedExpertId } = req.body;
+    const {
+      title,
+      description,
+      vehicleInfo,
+      vehicleUrl,
+      location,
+      city,
+      district,
+      appointmentDate,
+      appointmentSlot,
+      plate,
+      chassisNumber,
+      selectedExpertId,
+      inspectorId
+    } = req.body;
 
-    if (!title || !description || !location) {
-       res.status(400).json({ error: 'Title, description and location are required' });
+    if (!title || !description) {
+       res.status(400).json({ error: 'Başlık ve açıklama zorunludur.' });
        return;
     }
 
-    // Bölgeden seçilen ekspertiz firması (yeni akış): talep doğrudan bu firmaya atanır,
-    // ancak firma talebi ancak ön ekspertiz ücreti admin tarafından onaylandıktan sonra görebilir.
+    await ensureBookingDefaults();
+
+    // İl / ilçe doğrulaması (admin panelinden eklenen tüm aktif il / ilçeler desteklenir)
+    const chosenCity = typeof city === 'string' && city.trim() ? city.trim() : SUPPORTED_CITY;
+    const chosenDistrict = typeof district === 'string' && district.trim() ? district.trim() : '';
+
+    let districtPrice: number | null = null;
+    let districtInspectorId: number | null = null;
+    let districtPartnerBranchId: number | null = null;
+    if (chosenDistrict) {
+      const dp = await prisma.districtPricing.findUnique({
+        where: { city_district: { city: chosenCity, district: chosenDistrict } }
+      });
+      if (!dp || !dp.isActive) {
+        res.status(400).json({ error: 'Seçilen il / ilçe geçersiz veya şu an aktif değil.' });
+        return;
+      }
+      districtPrice = dp.price;
+      districtInspectorId = dp.inspectorId ?? null;
+      districtPartnerBranchId = dp.partnerBranchId ?? null;
+    }
+
+    const finalLocation = chosenDistrict
+      ? `${chosenCity} / ${chosenDistrict}`
+      : (typeof location === 'string' && location.trim() ? location.trim() : '');
+
+    if (!finalLocation) {
+      res.status(400).json({ error: 'İl / ilçe (konum) bilgisi zorunludur.' });
+      return;
+    }
+
+    // Randevu tarihi ve saat dilimi doğrulaması (yalnızca Cumartesi/Pazar, günde 5 slot, her slotta 1 randevu)
+    const cleanDate = typeof appointmentDate === 'string' ? appointmentDate.trim() : '';
+    const cleanSlot = typeof appointmentSlot === 'string' ? appointmentSlot.trim() : '';
+
+    if (cleanDate || cleanSlot) {
+      if (!cleanDate || !cleanSlot) {
+        res.status(400).json({ error: 'Randevu tarihi ve saat aralığı birlikte seçilmelidir.' });
+        return;
+      }
+      if (!isWeekendDate(cleanDate)) {
+        res.status(400).json({ error: 'Randevular yalnızca Cumartesi ve Pazar günleri alınabilir.' });
+        return;
+      }
+      if (cleanDate < getTodayIstanbulDateStr()) {
+        res.status(400).json({ error: 'Geçmiş bir tarihe randevu oluşturulamaz.' });
+        return;
+      }
+      if (!APPOINTMENT_SLOTS.includes(cleanSlot)) {
+        res.status(400).json({ error: 'Geçersiz randevu saat aralığı seçildi.' });
+        return;
+      }
+
+      const closed = await prisma.closedDate.findUnique({ where: { date: cleanDate } });
+      if (closed) {
+        res.status(400).json({ error: `Seçilen gün muayeneye kapalıdır${closed.reason ? `: ${closed.reason}` : '.'}` });
+        return;
+      }
+
+      const dayBookings = await prisma.expertiseRequest.findMany({
+        where: { appointmentDate: cleanDate, status: { not: 'CANCELLED' } },
+        select: { appointmentSlot: true }
+      });
+
+      if (dayBookings.length >= MAX_DAILY_APPOINTMENTS) {
+        res.status(409).json({ error: 'Seçilen gün için günlük randevu kotası (5 randevu) dolmuştur.' });
+        return;
+      }
+      if (dayBookings.some((b) => b.appointmentSlot === cleanSlot)) {
+        res.status(409).json({ error: `${cleanSlot} saat aralığı doludur. Lütfen başka bir saat seçin.` });
+        return;
+      }
+    }
+
+    // Ön ekspertiz yetkilisi: önce istekteki, sonra il/ilçeye atanan, en son genel varsayılan (Burhan Fidan)
+    let assignedInspectorId: number | null = null;
+    if (inspectorId !== undefined && inspectorId !== null && inspectorId !== '') {
+      const insp = await prisma.inspector.findUnique({ where: { id: Number(inspectorId) } });
+      if (insp && insp.isActive) assignedInspectorId = insp.id;
+    }
+    if (!assignedInspectorId && districtInspectorId) {
+      const distInsp = await prisma.inspector.findUnique({ where: { id: districtInspectorId } });
+      if (distInsp && distInsp.isActive) assignedInspectorId = distInsp.id;
+    }
+    if (!assignedInspectorId) {
+      const defaultInsp = await prisma.inspector.findFirst({
+        where: { isActive: true },
+        orderBy: [{ isDefault: 'desc' }, { id: 'asc' }]
+      });
+      assignedInspectorId = defaultInsp?.id ?? null;
+    }
+
+    // Bölgeden seçilen ekspertiz firması (yeni akış)
     let assignedExpertId: number | null = null;
-    let price: number | null = null;
+    let price: number | null = districtPrice;
     if (selectedExpertId !== undefined && selectedExpertId !== null && selectedExpertId !== '') {
       const expert = await prisma.user.findUnique({ where: { id: Number(selectedExpertId) } });
       if (!expert || expert.role !== 'EXPERT' || !expert.isApproved || expert.isBlocked) {
@@ -38,6 +151,10 @@ export const createRequest = async (req: Request, res: Response): Promise<void> 
         return;
       }
       assignedExpertId = expert.id;
+      if (price === null) {
+        price = await getNumberSetting(getFeeSettingKey('PRE'));
+      }
+    } else if (price === null) {
       price = await getNumberSetting(getFeeSettingKey('PRE'));
     }
 
@@ -47,21 +164,31 @@ export const createRequest = async (req: Request, res: Response): Promise<void> 
         description,
         vehicleInfo,
         vehicleUrl: typeof vehicleUrl === 'string' && vehicleUrl.trim() ? vehicleUrl.trim() : null,
-        location,
+        location: finalLocation,
+        city: chosenDistrict ? chosenCity : null,
+        district: chosenDistrict || null,
+        appointmentDate: cleanDate || null,
+        appointmentSlot: cleanSlot || null,
         plate,
         chassisNumber,
         userId,
         requestType: 'PRE',
         selectedExpertId: assignedExpertId,
+        inspectorId: assignedInspectorId,
+        partnerBranchId: districtPartnerBranchId,
         price,
         isPaid: false
+      },
+      include: {
+        inspector: { select: { id: true, name: true, phone: true } },
+        partnerBranch: true
       }
     });
 
-    if (assignedExpertId) {
+    if (assignedExpertId || districtPrice !== null) {
       notifyAdmins(
         '🆕 Yeni ön ekspertiz talebi oluşturuldu',
-        `"${title}" için ön ekspertiz ücreti (${price} ₺) ödemesi bekleniyor.`,
+        `"${title}" (${finalLocation}${cleanDate ? ` • ${cleanDate} ${cleanSlot}` : ''}) için ön ekspertiz ücreti (${price} ₺) ödemesi bekleniyor.`,
         { requestId: expertiseRequest.id, tab: 'PAYMENTS' }
       );
     }
@@ -101,6 +228,8 @@ export const getMyRequests = async (req: Request, res: Response): Promise<void> 
             include: {
                 user: { select: { id: true, name: true, phone: true }},
                 selectedExpert: { select: { id: true, name: true, phone: true, companyName: true }},
+                inspector: { select: { id: true, name: true, phone: true }},
+                partnerBranch: true,
                 quotes: { select: { id: true, status: true } },
                 report: { select: { id: true, buyerApprovedAt: true, buyerRejectedAt: true, detailedOfferStatus: true } }
             },
@@ -235,6 +364,8 @@ export const getRequestDetail = async (req: Request, res: Response): Promise<voi
             include: {
                 user: { select: { id: true, name: true, phone: true, email: true, tcNo: true } },
                 selectedExpert: { select: { id: true, name: true, phone: true, email: true, tcNo: true, companyName: true, city: true } },
+                inspector: { select: { id: true, name: true, phone: true } },
+                partnerBranch: true,
                 quotes: {
                     include: {
                         expert: { select: { id: true, name: true, phone: true, companyName: true } }
@@ -306,7 +437,7 @@ export const getRequestDetail = async (req: Request, res: Response): Promise<voi
 export const redirectRequest = async (req: Request, res: Response): Promise<void> => {
     try {
         const { id } = req.params;
-        const { redirectedTo, redirectReason } = req.body;
+        const { redirectedTo, redirectReason, partnerBranchId } = req.body;
         const userId = req.user?.userId;
         const role = req.user?.role;
 
@@ -315,7 +446,22 @@ export const redirectRequest = async (req: Request, res: Response): Promise<void
             return;
         }
 
-        if (!redirectedTo) {
+        let resolvedBranchId: number | null = null;
+        let resolvedRedirectedTo = typeof redirectedTo === 'string' ? redirectedTo.trim() : '';
+
+        if (partnerBranchId !== undefined && partnerBranchId !== null && partnerBranchId !== '') {
+            const branch = await prisma.partnerBranch.findUnique({ where: { id: Number(partnerBranchId) } });
+            if (!branch) {
+                res.status(404).json({ error: 'Seçilen anlaşmalı şube bulunamadı.' });
+                return;
+            }
+            resolvedBranchId = branch.id;
+            if (!resolvedRedirectedTo) {
+                resolvedRedirectedTo = `${branch.title} (${branch.district}${branch.phone ? ` - ${branch.phone}` : ''})`;
+            }
+        }
+
+        if (!resolvedRedirectedTo) {
             res.status(400).json({ error: 'Redirection location (redirectedTo) is required' });
             return;
         }
@@ -346,9 +492,11 @@ export const redirectRequest = async (req: Request, res: Response): Promise<void
             data: {
                 status: 'REDIRECTED',
                 isRedirected: true,
-                redirectedTo,
-                redirectReason
-            }
+                redirectedTo: resolvedRedirectedTo,
+                redirectReason,
+                partnerBranchId: resolvedBranchId
+            },
+            include: { partnerBranch: true }
         });
 
         res.status(200).json({

@@ -155,6 +155,25 @@ const HomeScreen = ({ navigation }) => {
             </View>
  
             <View style={styles.adminGridInner}>
+                <TouchableOpacity style={[styles.adminBento, { borderLeftColor: '#06b6d4' }]} onPress={() => navigation.navigate('AdminDashboard', { initialTab: 'DISTRICTS' })}>
+                    <Text style={styles.bentoIcon}>📍</Text>
+                    <Text style={styles.bentoText}>İlçe Fiyatları</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.adminBento, { borderLeftColor: '#f97316' }]} onPress={() => navigation.navigate('AdminDashboard', { initialTab: 'CLOSED_DATES' })}>
+                    <Text style={styles.bentoIcon}>🚫</Text>
+                    <Text style={styles.bentoText}>Kapalı Günler</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.adminBento, { borderLeftColor: '#a855f7' }]} onPress={() => navigation.navigate('AdminDashboard', { initialTab: 'INSPECTORS' })}>
+                    <Text style={styles.bentoIcon}>👨‍🔧</Text>
+                    <Text style={styles.bentoText}>Ön Ekspertiz Yetkilileri</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.adminBento, { borderLeftColor: '#14b8a6' }]} onPress={() => navigation.navigate('AdminDashboard', { initialTab: 'BRANCHES' })}>
+                    <Text style={styles.bentoIcon}>🏢</Text>
+                    <Text style={styles.bentoText}>Anlaşmalı Şubeler</Text>
+                </TouchableOpacity>
+            </View>
+
+            <View style={styles.adminGridInner}>
                 <TouchableOpacity style={[styles.adminBento, { borderLeftColor: '#f43f5e' }]} onPress={() => navigation.navigate('AdminDashboard', { initialTab: 'SETTINGS' })}>
                     <Text style={styles.bentoIcon}>⚙️</Text>
                     <Text style={styles.bentoText}>Sistem Ayarları</Text>

@@ -19,6 +19,23 @@ import {
 } from '../controllers/admin.controller';
 import { authenticate, authorizeRole } from '../middlewares/auth.middleware';
 import { getPublicDeclarations, updateDeclarations } from '../controllers/declaration.controller';
+import {
+    adminGetDistricts,
+    adminCreateDistrict,
+    adminUpdateDistrict,
+    adminDeleteDistrict,
+    adminGetClosedDates,
+    adminAddClosedDate,
+    adminDeleteClosedDate,
+    adminGetInspectors,
+    adminCreateInspector,
+    adminUpdateInspector,
+    adminDeleteInspector,
+    adminGetBranches,
+    adminCreateBranch,
+    adminUpdateBranch,
+    adminDeleteBranch
+} from '../controllers/booking.controller';
 
 const router = Router();
 
@@ -48,5 +65,28 @@ router.put('/payments/:id/approve', approvePayment);
 // Eksper bakiyeleri (Bakiye Bekleyenler / Bakiyesi Ödenenler)
 router.get('/balances', getBalances);
 router.put('/balances/:id/pay', payBalance);
+
+// İlçe bazlı fiyatlandırma, yetkili ve anlaşmalı firma atama
+router.get('/districts', adminGetDistricts);
+router.post('/districts', adminCreateDistrict);
+router.put('/districts/:id', adminUpdateDistrict);
+router.delete('/districts/:id', adminDeleteDistrict);
+
+// Acil durum kapalı muayene günleri
+router.get('/closed-dates', adminGetClosedDates);
+router.post('/closed-dates', adminAddClosedDate);
+router.delete('/closed-dates/:id', adminDeleteClosedDate);
+
+// Ön ekspertiz yetkilileri (Varsayılan: Burhan Fidan)
+router.get('/inspectors', adminGetInspectors);
+router.post('/inspectors', adminCreateInspector);
+router.put('/inspectors/:id', adminUpdateInspector);
+router.delete('/inspectors/:id', adminDeleteInspector);
+
+// Anlaşmalı full ekspertiz şubeleri (Hayrını Gör & diğerleri)
+router.get('/branches', adminGetBranches);
+router.post('/branches', adminCreateBranch);
+router.put('/branches/:id', adminUpdateBranch);
+router.delete('/branches/:id', adminDeleteBranch);
 
 export default router;

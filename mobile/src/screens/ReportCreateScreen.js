@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, 
   Text, 
@@ -78,9 +78,22 @@ const ReportCreateScreen = ({ route, navigation }) => {
   const [images, setImages] = useState([]);
   const [existingDocs, setExistingDocs] = useState(() => parseDocUrls(editReport?.documentUrls));
   const [submitting, setSubmitting] = useState(false);
-  const [authorizedName, setAuthorizedName] = useState(editReport?.authorizedName || user?.name || '');
+  const [authorizedName, setAuthorizedName] = useState(editReport?.authorizedName || route.params?.inspectorName || 'Burhan Fidan');
   const [detailedOfferNote, setDetailedOfferNote] = useState(editReport?.detailedOfferNote || '');
   const [detailedOfferLink, setDetailedOfferLink] = useState(editReport?.detailedOfferLink || '');
+  const [partnerBranches, setPartnerBranches] = useState([]);
+  const [selectedBranchId, setSelectedBranchId] = useState(null);
+
+  useEffect(() => {
+    if (isDetailed) return;
+    let mounted = true;
+    apiClient.get('/settings/branches', { params: { city: 'İstanbul' } })
+      .then((res) => {
+        if (mounted && Array.isArray(res.data)) setPartnerBranches(res.data);
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, [isDetailed]);
 
   // Sadece detaylı ekspertiz raporunda kullanılan parça durumları
   const [vehicleParts, setVehicleParts] = useState(() =>
@@ -572,10 +585,43 @@ const ReportCreateScreen = ({ route, navigation }) => {
 
             {!isDetailed && (
               <View style={styles.offerSection}>
-                <Text style={styles.label}>Detaylı Ekspertiz Önerisi (Opsiyonel)</Text>
+                <Text style={styles.label}>Detaylı / Full Ekspertiz Yönlendirmesi (Hayrını Gör & Anlaşmalı Şubeler)</Text>
                 <Text style={styles.helperText}>
-                  Alıcının rapordan sonra detaylı ekspertiz talebi oluşturabilmesi için not veya bağlantı ekleyebilirsiniz. Alıcı dilerse bu öneriyi onaylar, dilerse reddeder; isterse kendi detaylı ekspertiz talebini oluşturur. Detaylı ekspertiz için alıcı platforma ayrıca ödeme yapar.
+                  Alıcının full ekspertiz yaptırması için anlaşmalı şubelerimizden birini seçerek öneri notuna otomatik ekleyebilirsiniz.
                 </Text>
+                {partnerBranches.length > 0 && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }} contentContainerStyle={{ gap: 8 }}>
+                    {partnerBranches.map((branch) => {
+                      const active = selectedBranchId === branch.id;
+                      return (
+                        <TouchableOpacity
+                          key={branch.id}
+                          style={{
+                            backgroundColor: active ? '#0c2440' : '#0f172a',
+                            borderWidth: 1,
+                            borderColor: active ? '#38bdf8' : '#334155',
+                            borderRadius: 10,
+                            padding: 10,
+                            maxWidth: 220,
+                          }}
+                          onPress={() => {
+                            setSelectedBranchId(branch.id);
+                            setDetailedOfferNote(
+                              `Full / detaylı ekspertiz için anlaşmalı şubemiz: ${branch.title} (${branch.city} / ${branch.district})\nAdres: ${branch.address}${branch.phone ? `\nTel: ${branch.phone}` : ''}`
+                            );
+                          }}
+                        >
+                          <Text style={{ color: active ? '#38bdf8' : '#fff', fontWeight: 'bold', fontSize: 12 }} numberOfLines={1}>
+                            {branch.title}
+                          </Text>
+                          <Text style={{ color: '#94a3b8', fontSize: 11, marginTop: 2 }}>
+                            {branch.district}{branch.phone ? ` • ${branch.phone}` : ''}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
                 <Text style={styles.subLabel}>Detaylı Ekspertiz Notu</Text>
                 <TextInput
                   style={styles.input}

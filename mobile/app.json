@@ -2,8 +2,8 @@
   "expo": {
     "name": "Mobil Expertiz",
     "slug": "mobil-expertiz",
-    "owner": "ozgurciytak",
-    "version": "1.0.0",
+    "owner": "ozgurciytak07",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -13,17 +13,24 @@
       "backgroundColor": "#0f172a"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.mobil.expertiz.app.main",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Mobil Expertiz, QR kod okutma ve ekspertiz fotoğrafı çekme amacıyla kameranıza erişim ister.",
+        "NSPhotoLibraryUsageDescription": "Mobil Expertiz, ekspertiz raporlarına fotoğraf ve belge ekleyebilmeniz için fotoğraf galerinize erişim ister."
+      }
     },
     "android": {
       "package": "com.mobil.expertiz.app.main",
-      "versionCode": 7,
+      "versionCode": 10,
       "adaptiveIcon": {
         "backgroundColor": "#0f172a",
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -40,11 +47,21 @@
           "photosPermission": "Mobil Expertiz, ekspertiz raporlarına fotoğraf ve belge ekleyebilmeniz için galerinize erişim ister."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
+            "buildToolsVersion": "36.0.0"
+          }
+        }
+      ]
     ],
     "extra": {
       "eas": {
-        "projectId": "fd27a703-55c5-4b9a-a94b-8e214e3936f0"
+        "projectId": "ca82b002-3e83-4d70-be2f-afb65b1162a7"
       }
     }
   }

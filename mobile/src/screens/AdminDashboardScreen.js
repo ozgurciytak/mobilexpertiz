@@ -64,6 +64,41 @@ const AdminDashboardScreen = ({ route, navigation }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [vehicleSearchQuery, setVehicleSearchQuery] = useState('');
 
+  // İl / ilçe fiyatları, yetkili ve firma atamaları
+  const [districts, setDistricts] = useState([]);
+  const [districtFilter, setDistrictFilter] = useState('');
+  const [districtDrafts, setDistrictDrafts] = useState({});
+  const [districtInspectorDrafts, setDistrictInspectorDrafts] = useState({});
+  const [districtBranchDrafts, setDistrictBranchDrafts] = useState({});
+  const [expandedDistrictId, setExpandedDistrictId] = useState(null);
+  const [newDistrictCity, setNewDistrictCity] = useState('');
+  const [newDistrictName, setNewDistrictName] = useState('');
+  const [newDistrictPrice, setNewDistrictPrice] = useState('2000');
+  const [newDistrictInspectorId, setNewDistrictInspectorId] = useState(null);
+  const [newDistrictBranchId, setNewDistrictBranchId] = useState(null);
+
+  // Kapalı hafta sonu günleri
+  const [closedDates, setClosedDates] = useState([]);
+  const [upcomingWeekends, setUpcomingWeekends] = useState([]);
+  const [newClosedDate, setNewClosedDate] = useState('');
+  const [newClosedReason, setNewClosedReason] = useState('');
+
+  // Ön ekspertiz yetkilileri
+  const [inspectors, setInspectors] = useState([]);
+  const [newInspectorName, setNewInspectorName] = useState('');
+  const [newInspectorPhone, setNewInspectorPhone] = useState('');
+
+  // Anlaşmalı full ekspertiz şubeleri
+  const [branches, setBranches] = useState([]);
+  const [editingBranchId, setEditingBranchId] = useState(null);
+  const [branchForm, setBranchForm] = useState({
+    title: '',
+    city: 'İstanbul',
+    district: '',
+    address: '',
+    phone: ''
+  });
+
   const getStatusLabel = (status) => {
     switch (status) {
       case 'PENDING': return 'Bekliyor';
@@ -135,6 +170,50 @@ const AdminDashboardScreen = ({ route, navigation }) => {
         if (declarationsRes.status === 'fulfilled' && declarationsRes.value.data) {
           setDeclarations(prev => ({ ...prev, ...declarationsRes.value.data }));
         }
+      } else if (tab === 'DISTRICTS') {
+        const [distRes, inspRes, branchRes] = await Promise.allSettled([
+          apiClient.get('/admin/districts'),
+          apiClient.get('/admin/inspectors'),
+          apiClient.get('/admin/branches')
+        ]);
+        if (distRes.status === 'fulfilled') {
+          const list = Array.isArray(distRes.value.data) ? distRes.value.data : [];
+          setDistricts(list);
+          const drafts = {};
+          const inspDrafts = {};
+          const branchDrafts = {};
+          list.forEach((d) => {
+            drafts[d.id] = String(d.price);
+            inspDrafts[d.id] = d.inspectorId ?? null;
+            branchDrafts[d.id] = d.partnerBranchId ?? null;
+          });
+          setDistrictDrafts(drafts);
+          setDistrictInspectorDrafts(inspDrafts);
+          setDistrictBranchDrafts(branchDrafts);
+        }
+        if (inspRes.status === 'fulfilled') {
+          setInspectors(Array.isArray(inspRes.value.data) ? inspRes.value.data : []);
+        }
+        if (branchRes.status === 'fulfilled') {
+          setBranches(Array.isArray(branchRes.value.data) ? branchRes.value.data : []);
+        }
+      } else if (tab === 'CLOSED_DATES') {
+        const [closedRes, availRes] = await Promise.allSettled([
+          apiClient.get('/admin/closed-dates'),
+          apiClient.get('/settings/availability', { params: { days: 60 } })
+        ]);
+        if (closedRes.status === 'fulfilled') {
+          setClosedDates(Array.isArray(closedRes.value.data) ? closedRes.value.data : []);
+        }
+        if (availRes.status === 'fulfilled') {
+          setUpcomingWeekends(availRes.value.data?.days || []);
+        }
+      } else if (tab === 'INSPECTORS') {
+        const response = await apiClient.get('/admin/inspectors');
+        setInspectors(Array.isArray(response.data) ? response.data : []);
+      } else if (tab === 'BRANCHES') {
+        const response = await apiClient.get('/admin/branches');
+        setBranches(Array.isArray(response.data) ? response.data : []);
       }
     } catch (error) {
       console.error('Admin Fetch error', error);
@@ -555,13 +634,668 @@ const AdminDashboardScreen = ({ route, navigation }) => {
                    tab === 'SUPPORT' ? 'Destek Masası' :
                    tab === 'PAYMENTS' ? 'Ödeme & Havale' :
                    tab === 'BALANCES' ? 'Bakiye & Hakediş' :
+                   tab === 'DISTRICTS' ? 'İl / İlçe & Atamalar' :
+                   tab === 'CLOSED_DATES' ? 'Kapalı Muayene Günleri' :
+                   tab === 'INSPECTORS' ? 'Ön Ekspertiz Yetkilileri' :
+                   tab === 'BRANCHES' ? 'Anlaşmalı Şubeler' :
                    tab === 'SETTINGS' ? 'Sistem Ayarları' : 'Araç Sorgulama'}
               </Text>
           </View>
       </View>
 
       <View style={{ flex: 1 }}>
-        {tab === 'SETTINGS' ? (
+        {tab === 'DISTRICTS' ? (
+            <KeyboardAwareScrollView
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+              enableOnAndroid={true}
+              keyboardShouldPersistTaps="handled"
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+            >
+              <View style={styles.settingGroup}>
+                <Text style={styles.settingGroupTitle}>Yeni İl / İlçe Ekle</Text>
+                <Text style={styles.settingHint}>Farklı bir il veya ilçe ekleyip fiyat, ön ekspertiz yetkilisi ve full ekspertiz firması atayabilirsiniz.</Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingLabel}>İl *</Text>
+                    <TextInput
+                      style={styles.payEditorInput}
+                      value={newDistrictCity}
+                      onChangeText={setNewDistrictCity}
+                      placeholder="Örn: Ankara"
+                      placeholderTextColor="#64748b"
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingLabel}>İlçe *</Text>
+                    <TextInput
+                      style={styles.payEditorInput}
+                      value={newDistrictName}
+                      onChangeText={setNewDistrictName}
+                      placeholder="Örn: Çankaya"
+                      placeholderTextColor="#64748b"
+                    />
+                  </View>
+                </View>
+                <Text style={styles.settingLabel}>Ön Ekspertiz Ücreti (TL) *</Text>
+                <TextInput
+                  style={styles.payEditorInput}
+                  value={newDistrictPrice}
+                  onChangeText={setNewDistrictPrice}
+                  keyboardType="numeric"
+                  placeholder="2000"
+                  placeholderTextColor="#64748b"
+                />
+                <Text style={styles.settingLabel}>Atanan Ön Ekspertiz Yetkilisi (Opsiyonel)</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  <TouchableOpacity
+                    style={[styles.chipBtn, newDistrictInspectorId === null && styles.chipBtnActive]}
+                    onPress={() => setNewDistrictInspectorId(null)}
+                  >
+                    <Text style={[styles.chipBtnText, newDistrictInspectorId === null && { color: '#0f172a' }]}>Varsayılan</Text>
+                  </TouchableOpacity>
+                  {inspectors.filter((i) => i.isActive).map((insp) => {
+                    const active = newDistrictInspectorId === insp.id;
+                    return (
+                      <TouchableOpacity
+                        key={insp.id}
+                        style={[styles.chipBtn, active && styles.chipBtnActive]}
+                        onPress={() => setNewDistrictInspectorId(insp.id)}
+                      >
+                        <Text style={[styles.chipBtnText, active && { color: '#0f172a' }]}>{insp.name}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text style={styles.settingLabel}>Atanan Full Ekspertiz Firması / Şubesi (Opsiyonel)</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+                  <TouchableOpacity
+                    style={[styles.chipBtn, newDistrictBranchId === null && styles.chipBtnActive]}
+                    onPress={() => setNewDistrictBranchId(null)}
+                  >
+                    <Text style={[styles.chipBtnText, newDistrictBranchId === null && { color: '#0f172a' }]}>Atama Yok</Text>
+                  </TouchableOpacity>
+                  {branches.filter((b) => b.isActive).map((br) => {
+                    const active = newDistrictBranchId === br.id;
+                    return (
+                      <TouchableOpacity
+                        key={br.id}
+                        style={[styles.chipBtn, active && styles.chipBtnActive]}
+                        onPress={() => setNewDistrictBranchId(br.id)}
+                      >
+                        <Text style={[styles.chipBtnText, active && { color: '#0f172a' }]} numberOfLines={1}>
+                          {br.title} ({br.city})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <TouchableOpacity
+                  style={styles.settingSaveBtn}
+                  onPress={async () => {
+                    if (!newDistrictCity.trim() || !newDistrictName.trim()) {
+                      Alert.alert('Hata', 'İl ve ilçe adı zorunludur.');
+                      return;
+                    }
+                    const priceVal = Number(newDistrictPrice);
+                    if (!Number.isFinite(priceVal) || priceVal <= 0) {
+                      Alert.alert('Hata', 'Geçerli bir fiyat girin.');
+                      return;
+                    }
+                    try {
+                      await apiClient.post('/admin/districts', {
+                        city: newDistrictCity.trim(),
+                        district: newDistrictName.trim(),
+                        price: priceVal,
+                        inspectorId: newDistrictInspectorId,
+                        partnerBranchId: newDistrictBranchId
+                      });
+                      setNewDistrictCity('');
+                      setNewDistrictName('');
+                      setNewDistrictPrice('2000');
+                      setNewDistrictInspectorId(null);
+                      setNewDistrictBranchId(null);
+                      Alert.alert('Başarılı', 'İl / ilçe eklendi.');
+                      fetchData();
+                    } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Eklenemedi.'); }
+                  }}
+                >
+                  <Text style={styles.settingSaveBtnText}>İl / İlçe Ekle</Text>
+                </TouchableOpacity>
+              </View>
+
+              <TextInput
+                style={styles.searchInputStandalone}
+                placeholder="İl veya ilçe ara... (örn. Ankara, Kadıköy)"
+                placeholderTextColor="#94a3b8"
+                value={districtFilter}
+                onChangeText={setDistrictFilter}
+              />
+              {loading ? <ActivityIndicator size="large" color="#38bdf8" style={{ marginTop: 30 }} /> : (
+                districts
+                  .filter((d) => {
+                    const q = districtFilter.trim().toLocaleLowerCase('tr-TR');
+                    if (!q) return true;
+                    return d.district.toLocaleLowerCase('tr-TR').includes(q) || d.city.toLocaleLowerCase('tr-TR').includes(q);
+                  })
+                  .map((item) => {
+                    const expanded = expandedDistrictId === item.id;
+                    const draftInspId = districtInspectorDrafts[item.id] ?? null;
+                    const draftBranchId = districtBranchDrafts[item.id] ?? null;
+                    return (
+                    <View key={item.id} style={[styles.recordCard, { flexDirection: 'column', alignItems: 'stretch', borderLeftColor: item.isActive ? '#06b6d4' : '#64748b' }]}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.recordTitle}>{item.city} / {item.district}</Text>
+                          <Text style={styles.recordSubText}>Mevcut Fiyat: {item.price} ₺</Text>
+                          <Text style={[styles.recordSubText, { color: '#a78bfa', marginTop: 3 }]}>
+                            👨‍🔧 Yetkili: {item.inspector?.name || 'Genel Varsayılan'}
+                          </Text>
+                          <Text style={[styles.recordSubText, { color: '#2dd4bf', marginTop: 2 }]}>
+                            🏢 Full Ekspertiz: {item.partnerBranch ? `${item.partnerBranch.title} (${item.partnerBranch.district})` : 'Atanmadı'}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          style={[styles.badge, { backgroundColor: item.isActive ? '#052e16' : '#450a0a', borderColor: item.isActive ? '#22c55e' : '#ef4444', borderWidth: 1 }]}
+                          onPress={async () => {
+                            try {
+                              await apiClient.put(`/admin/districts/${item.id}`, { isActive: !item.isActive });
+                              fetchData();
+                            } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Durum güncellenemedi.'); }
+                          }}
+                        >
+                          <Text style={[styles.badgeText, { color: item.isActive ? '#4ade80' : '#f87171' }]}>
+                            {item.isActive ? 'AKTİF' : 'PASİF'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                        <TextInput
+                          style={[styles.payEditorInput, { flex: 1, marginBottom: 0 }]}
+                          value={districtDrafts[item.id] ?? String(item.price)}
+                          onChangeText={(v) => setDistrictDrafts((prev) => ({ ...prev, [item.id]: v }))}
+                          keyboardType="numeric"
+                          placeholder="Fiyat (TL)"
+                          placeholderTextColor="#64748b"
+                        />
+                        <TouchableOpacity
+                          style={styles.approveBtn}
+                          onPress={async () => {
+                            const val = Number(districtDrafts[item.id]);
+                            if (!Number.isFinite(val) || val <= 0) {
+                              Alert.alert('Hata', 'Geçerli bir fiyat girin.');
+                              return;
+                            }
+                            try {
+                              await apiClient.put(`/admin/districts/${item.id}`, {
+                                price: val,
+                                inspectorId: draftInspId,
+                                partnerBranchId: draftBranchId
+                              });
+                              Alert.alert('Başarılı', `${item.city} / ${item.district} güncellendi.`);
+                              fetchData();
+                            } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Güncellenemedi.'); }
+                          }}
+                        >
+                          <Text style={styles.approveBtnText}>KAYDET</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                        <TouchableOpacity
+                          style={[styles.actionBtn, { backgroundColor: '#334155' }]}
+                          onPress={() => setExpandedDistrictId(expanded ? null : item.id)}
+                        >
+                          <Text style={styles.actionBtnText}>{expanded ? 'ATAMA GİZLE ▲' : 'YETKİLİ & FİRMA ATA ▼'}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.actionBtn, { backgroundColor: '#ef4444', flex: 0.45 }]}
+                          onPress={() => Alert.alert('İl / İlçe Sil', `${item.city} / ${item.district} silinsin mi?`, [
+                            { text: 'Vazgeç' },
+                            { text: 'Sil', style: 'destructive', onPress: async () => {
+                              try {
+                                await apiClient.delete(`/admin/districts/${item.id}`);
+                                fetchData();
+                              } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Silinemedi.'); }
+                            }}
+                          ])}
+                        >
+                          <Text style={styles.actionBtnText}>SİL</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {expanded && (
+                        <View style={styles.payEditor}>
+                          <Text style={styles.payEditorLabel}>Ön Ekspertiz Yetkilisi</Text>
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                            <TouchableOpacity
+                              style={[styles.chipBtn, draftInspId === null && styles.chipBtnActive]}
+                              onPress={() => setDistrictInspectorDrafts((p) => ({ ...p, [item.id]: null }))}
+                            >
+                              <Text style={[styles.chipBtnText, draftInspId === null && { color: '#0f172a' }]}>Genel Varsayılan</Text>
+                            </TouchableOpacity>
+                            {inspectors.filter((i) => i.isActive).map((insp) => {
+                              const active = draftInspId === insp.id;
+                              return (
+                                <TouchableOpacity
+                                  key={insp.id}
+                                  style={[styles.chipBtn, active && styles.chipBtnActive]}
+                                  onPress={() => setDistrictInspectorDrafts((p) => ({ ...p, [item.id]: insp.id }))}
+                                >
+                                  <Text style={[styles.chipBtnText, active && { color: '#0f172a' }]}>{insp.name}</Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+
+                          <Text style={styles.payEditorLabel}>Full Ekspertiz Firması / Şubesi</Text>
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                            <TouchableOpacity
+                              style={[styles.chipBtn, draftBranchId === null && styles.chipBtnActive]}
+                              onPress={() => setDistrictBranchDrafts((p) => ({ ...p, [item.id]: null }))}
+                            >
+                              <Text style={[styles.chipBtnText, draftBranchId === null && { color: '#0f172a' }]}>Atama Yok</Text>
+                            </TouchableOpacity>
+                            {branches.filter((b) => b.isActive).map((br) => {
+                              const active = draftBranchId === br.id;
+                              return (
+                                <TouchableOpacity
+                                  key={br.id}
+                                  style={[styles.chipBtn, active && styles.chipBtnActive]}
+                                  onPress={() => setDistrictBranchDrafts((p) => ({ ...p, [item.id]: br.id }))}
+                                >
+                                  <Text style={[styles.chipBtnText, active && { color: '#0f172a' }]} numberOfLines={1}>
+                                    {br.title} ({br.city})
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+
+                          <TouchableOpacity
+                            style={styles.settingSaveBtn}
+                            onPress={async () => {
+                              try {
+                                await apiClient.put(`/admin/districts/${item.id}`, {
+                                  inspectorId: draftInspId,
+                                  partnerBranchId: draftBranchId
+                                });
+                                Alert.alert('Başarılı', `${item.city} / ${item.district} atamaları kaydedildi.`);
+                                setExpandedDistrictId(null);
+                                fetchData();
+                              } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Kaydedilemedi.'); }
+                            }}
+                          >
+                            <Text style={styles.settingSaveBtnText}>Atamaları Kaydet</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                    );
+                  })
+              )}
+            </KeyboardAwareScrollView>
+        ) : tab === 'CLOSED_DATES' ? (
+            <KeyboardAwareScrollView
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+              enableOnAndroid={true}
+              keyboardShouldPersistTaps="handled"
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+            >
+              <View style={styles.settingGroup}>
+                <Text style={styles.settingGroupTitle}>Acil Durum — Muayene Günü Kapat</Text>
+                <Text style={styles.settingHint}>Aşağıdaki hafta sonu günlerinden seçebilir veya YYYY-AA-GG formatında tarih girebilirsiniz.</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+                  {upcomingWeekends.slice(0, 12).map((d) => {
+                    const selected = newClosedDate === d.date;
+                    return (
+                      <TouchableOpacity
+                        key={d.date}
+                        style={[
+                          styles.chipBtn,
+                          selected && styles.chipBtnActive,
+                          d.isClosed && { borderColor: '#ef4444', opacity: 0.7 }
+                        ]}
+                        onPress={() => setNewClosedDate(d.date)}
+                      >
+                        <Text style={[styles.chipBtnText, selected && { color: '#0f172a' }]}>
+                          {d.date} ({d.dayName.slice(0, 3)})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text style={styles.settingLabel}>Tarih (YYYY-AA-GG)</Text>
+                <TextInput
+                  style={styles.payEditorInput}
+                  value={newClosedDate}
+                  onChangeText={setNewClosedDate}
+                  placeholder="Örn: 2027-01-09"
+                  placeholderTextColor="#64748b"
+                />
+                <Text style={styles.settingLabel}>Kapatma Nedeni (Opsiyonel)</Text>
+                <TextInput
+                  style={styles.payEditorInput}
+                  value={newClosedReason}
+                  onChangeText={setNewClosedReason}
+                  placeholder="Örn: Acil durum / hava muhalefeti"
+                  placeholderTextColor="#64748b"
+                />
+                <TouchableOpacity
+                  style={[styles.settingSaveBtn, { backgroundColor: '#f97316' }]}
+                  onPress={async () => {
+                    if (!newClosedDate.trim()) {
+                      Alert.alert('Hata', 'Lütfen kapatılacak hafta sonu tarihini seçin.');
+                      return;
+                    }
+                    try {
+                      await apiClient.post('/admin/closed-dates', { date: newClosedDate.trim(), reason: newClosedReason.trim() });
+                      setNewClosedDate('');
+                      setNewClosedReason('');
+                      Alert.alert('Başarılı', 'Seçilen muayene günü kapatıldı.');
+                      fetchData();
+                    } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Gün kapatılamadı.'); }
+                  }}
+                >
+                  <Text style={[styles.settingSaveBtnText, { color: '#fff' }]}>Günü Kapat</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={[styles.settingGroupTitle, { marginBottom: 10 }]}>Kapalı Günler ({closedDates.length})</Text>
+              {closedDates.length === 0 ? (
+                <Text style={styles.emptyBalanceText}>Şu an kapatılmış bir muayene günü yok.</Text>
+              ) : (
+                closedDates.map((item) => (
+                  <View key={item.id} style={[styles.recordCard, { borderLeftColor: '#ef4444' }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.recordTitle}>🚫 {item.date}</Text>
+                      <Text style={styles.recordSubText}>{item.reason || 'Acil durum / kapalı'}</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.approveBtn}
+                      onPress={async () => {
+                        try {
+                          await apiClient.delete(`/admin/closed-dates/${item.id}`);
+                          fetchData();
+                        } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'İşlem yapılamadı.'); }
+                      }}
+                    >
+                      <Text style={styles.approveBtnText}>TEKRAR AÇ</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))
+              )}
+            </KeyboardAwareScrollView>
+        ) : tab === 'INSPECTORS' ? (
+            <KeyboardAwareScrollView
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+              enableOnAndroid={true}
+              keyboardShouldPersistTaps="handled"
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+            >
+              <View style={styles.settingGroup}>
+                <Text style={styles.settingGroupTitle}>Yeni Ön Ekspertiz Yetkilisi Ekle</Text>
+                <Text style={styles.settingLabel}>Ad Soyad *</Text>
+                <TextInput
+                  style={styles.payEditorInput}
+                  value={newInspectorName}
+                  onChangeText={setNewInspectorName}
+                  placeholder="Örn: Ahmet Yılmaz"
+                  placeholderTextColor="#64748b"
+                />
+                <Text style={styles.settingLabel}>Telefon (Opsiyonel)</Text>
+                <TextInput
+                  style={styles.payEditorInput}
+                  value={newInspectorPhone}
+                  onChangeText={setNewInspectorPhone}
+                  placeholder="05XX XXX XX XX"
+                  placeholderTextColor="#64748b"
+                  keyboardType="phone-pad"
+                />
+                <TouchableOpacity
+                  style={styles.settingSaveBtn}
+                  onPress={async () => {
+                    if (!newInspectorName.trim()) {
+                      Alert.alert('Hata', 'Yetkili adı soyadı zorunludur.');
+                      return;
+                    }
+                    try {
+                      await apiClient.post('/admin/inspectors', {
+                        name: newInspectorName.trim(),
+                        phone: newInspectorPhone.trim() || undefined
+                      });
+                      setNewInspectorName('');
+                      setNewInspectorPhone('');
+                      Alert.alert('Başarılı', 'Ön ekspertiz yetkilisi eklendi.');
+                      fetchData();
+                    } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Eklenemedi.'); }
+                  }}
+                >
+                  <Text style={styles.settingSaveBtnText}>Yetkili Ekle</Text>
+                </TouchableOpacity>
+              </View>
+
+              {inspectors.map((item) => (
+                <View key={item.id} style={[styles.recordCard, { flexDirection: 'column', alignItems: 'stretch', borderLeftColor: item.isDefault ? '#a855f7' : '#38bdf8' }]}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <View>
+                      <Text style={styles.recordTitle}>👨‍🔧 {item.name}</Text>
+                      <Text style={styles.recordSubText}>{item.phone || 'Telefon belirtilmedi'}</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {item.isDefault && (
+                        <View style={[styles.badge, { backgroundColor: '#3b0764', borderColor: '#a855f7', borderWidth: 1 }]}>
+                          <Text style={[styles.badgeText, { color: '#d8b4fe' }]}>VARSAYILAN</Text>
+                        </View>
+                      )}
+                      <View style={[styles.badge, { backgroundColor: item.isActive ? '#052e16' : '#450a0a', borderColor: item.isActive ? '#22c55e' : '#ef4444', borderWidth: 1 }]}>
+                        <Text style={[styles.badgeText, { color: item.isActive ? '#4ade80' : '#f87171' }]}>{item.isActive ? 'AKTİF' : 'PASİF'}</Text>
+                      </View>
+                    </View>
+                  </View>
+                  <View style={styles.adminActionRow}>
+                    {!item.isDefault && (
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: '#a855f7' }]}
+                        onPress={async () => {
+                          try {
+                            await apiClient.put(`/admin/inspectors/${item.id}`, { isDefault: true, isActive: true });
+                            fetchData();
+                          } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Güncellenemedi.'); }
+                        }}
+                      >
+                        <Text style={styles.actionBtnText}>VARSAYILAN YAP</Text>
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: item.isActive ? '#f59e0b' : '#22c55e' }]}
+                      onPress={async () => {
+                        try {
+                          await apiClient.put(`/admin/inspectors/${item.id}`, { isActive: !item.isActive });
+                          fetchData();
+                        } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Güncellenemedi.'); }
+                      }}
+                    >
+                      <Text style={styles.actionBtnText}>{item.isActive ? 'PASİFE AL' : 'AKTİF ET'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: '#ef4444' }]}
+                      onPress={() => Alert.alert('Yetkiliyi Sil', `${item.name} silinsin mi?`, [
+                        { text: 'Vazgeç' },
+                        { text: 'Sil', style: 'destructive', onPress: async () => {
+                          try {
+                            await apiClient.delete(`/admin/inspectors/${item.id}`);
+                            fetchData();
+                          } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Silinemedi.'); }
+                        }}
+                      ])}
+                    >
+                      <Text style={styles.actionBtnText}>SİL</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </KeyboardAwareScrollView>
+        ) : tab === 'BRANCHES' ? (
+            <KeyboardAwareScrollView
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+              enableOnAndroid={true}
+              keyboardShouldPersistTaps="handled"
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+            >
+              <View style={styles.settingGroup}>
+                <Text style={styles.settingGroupTitle}>
+                  {editingBranchId ? 'Anlaşmalı Şubeyi Düzenle' : 'Yeni Anlaşmalı Şube / Firma Ekle'}
+                </Text>
+                <Text style={styles.settingLabel}>Ünvan *</Text>
+                <TextInput
+                  style={styles.payEditorInput}
+                  value={branchForm.title}
+                  onChangeText={(v) => setBranchForm((p) => ({ ...p, title: v }))}
+                  placeholder="Örn: Kadıköy Hayrını Gör Oto Ekspertiz"
+                  placeholderTextColor="#64748b"
+                />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingLabel}>İl *</Text>
+                    <TextInput
+                      style={styles.payEditorInput}
+                      value={branchForm.city}
+                      onChangeText={(v) => setBranchForm((p) => ({ ...p, city: v }))}
+                      placeholder="İstanbul"
+                      placeholderTextColor="#64748b"
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingLabel}>İlçe *</Text>
+                    <TextInput
+                      style={styles.payEditorInput}
+                      value={branchForm.district}
+                      onChangeText={(v) => setBranchForm((p) => ({ ...p, district: v }))}
+                      placeholder="Örn: Bağcılar"
+                      placeholderTextColor="#64748b"
+                    />
+                  </View>
+                </View>
+                <Text style={styles.settingLabel}>Adres *</Text>
+                <TextInput
+                  style={styles.payEditorInput}
+                  value={branchForm.address}
+                  onChangeText={(v) => setBranchForm((p) => ({ ...p, address: v }))}
+                  placeholder="Açık adres..."
+                  placeholderTextColor="#64748b"
+                  multiline
+                />
+                <Text style={styles.settingLabel}>Telefon</Text>
+                <TextInput
+                  style={styles.payEditorInput}
+                  value={branchForm.phone}
+                  onChangeText={(v) => setBranchForm((p) => ({ ...p, phone: v }))}
+                  placeholder="0850 / 05XX..."
+                  placeholderTextColor="#64748b"
+                  keyboardType="phone-pad"
+                />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  {editingBranchId && (
+                    <TouchableOpacity
+                      style={[styles.payEditorCancel, { flex: 1 }]}
+                      onPress={() => {
+                        setEditingBranchId(null);
+                        setBranchForm({ title: '', city: 'İstanbul', district: '', address: '', phone: '' });
+                      }}
+                    >
+                      <Text style={styles.payEditorCancelText}>Vazgeç</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={[styles.settingSaveBtn, { flex: 2 }]}
+                    onPress={async () => {
+                      if (!branchForm.title.trim() || !branchForm.district.trim() || !branchForm.address.trim()) {
+                        Alert.alert('Hata', 'Ünvan, ilçe ve adres zorunludur.');
+                        return;
+                      }
+                      try {
+                        if (editingBranchId) {
+                          await apiClient.put(`/admin/branches/${editingBranchId}`, branchForm);
+                          Alert.alert('Başarılı', 'Şube güncellendi.');
+                        } else {
+                          await apiClient.post('/admin/branches', branchForm);
+                          Alert.alert('Başarılı', 'Anlaşmalı şube eklendi.');
+                        }
+                        setEditingBranchId(null);
+                        setBranchForm({ title: '', city: 'İstanbul', district: '', address: '', phone: '' });
+                        fetchData();
+                      } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Kaydedilemedi.'); }
+                    }}
+                  >
+                    <Text style={styles.settingSaveBtnText}>{editingBranchId ? 'Güncelle' : 'Şube Ekle'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <Text style={[styles.settingGroupTitle, { marginBottom: 10 }]}>Kayıtlı Şubeler ({branches.length})</Text>
+              {branches.map((item) => (
+                <View key={item.id} style={[styles.recordCard, { flexDirection: 'column', alignItems: 'stretch', borderLeftColor: item.isActive ? '#14b8a6' : '#64748b' }]}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={styles.recordTitle}>🏢 {item.title}</Text>
+                      <Text style={[styles.recordSubText, { color: '#38bdf8', fontWeight: 'bold' }]}>{item.city} / {item.district}</Text>
+                    </View>
+                    <View style={[styles.badge, { backgroundColor: item.isActive ? '#052e16' : '#450a0a', borderColor: item.isActive ? '#22c55e' : '#ef4444', borderWidth: 1 }]}>
+                      <Text style={[styles.badgeText, { color: item.isActive ? '#4ade80' : '#f87171' }]}>{item.isActive ? 'AKTİF' : 'PASİF'}</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.recordSubText, { marginTop: 6 }]}>{item.address}</Text>
+                  {item.phone ? <Text style={[styles.recordSubText, { color: '#e2e8f0', marginTop: 4 }]}>📞 {item.phone}</Text> : null}
+                  <View style={styles.adminActionRow}>
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: '#0ea5e9' }]}
+                      onPress={() => {
+                        setEditingBranchId(item.id);
+                        setBranchForm({
+                          title: item.title || '',
+                          city: item.city || 'İstanbul',
+                          district: item.district || '',
+                          address: item.address || '',
+                          phone: item.phone || ''
+                        });
+                      }}
+                    >
+                      <Text style={styles.actionBtnText}>DÜZENLE</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: item.isActive ? '#f59e0b' : '#22c55e' }]}
+                      onPress={async () => {
+                        try {
+                          await apiClient.put(`/admin/branches/${item.id}`, { isActive: !item.isActive });
+                          fetchData();
+                        } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Güncellenemedi.'); }
+                      }}
+                    >
+                      <Text style={styles.actionBtnText}>{item.isActive ? 'PASİFE AL' : 'AKTİF ET'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: '#ef4444' }]}
+                      onPress={() => Alert.alert('Şubeyi Sil', `${item.title} silinsin mi?`, [
+                        { text: 'Vazgeç' },
+                        { text: 'Sil', style: 'destructive', onPress: async () => {
+                          try {
+                            await apiClient.delete(`/admin/branches/${item.id}`);
+                            fetchData();
+                          } catch (e) { Alert.alert('Hata', e.response?.data?.error || 'Silinemedi.'); }
+                        }}
+                      ])}
+                    >
+                      <Text style={styles.actionBtnText}>SİL</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </KeyboardAwareScrollView>
+        ) : tab === 'SETTINGS' ? (
             <KeyboardAwareScrollView 
               contentContainerStyle={styles.listContent} 
               showsVerticalScrollIndicator={false}
@@ -863,6 +1597,10 @@ const styles = StyleSheet.create({
   payEditorCancelText: { color: '#e2e8f0', fontWeight: 'bold', fontSize: 13 },
   payEditorConfirm: { flex: 2, backgroundColor: '#22c55e', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
   payEditorConfirmText: { color: '#fff', fontWeight: 'bold', fontSize: 13 },
+  searchInputStandalone: { backgroundColor: '#1e293b', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, color: '#fff', borderWidth: 1, borderColor: '#334155', marginBottom: 14 },
+  chipBtn: { backgroundColor: '#0f172a', borderRadius: 10, borderWidth: 1, borderColor: '#334155', paddingHorizontal: 10, paddingVertical: 7 },
+  chipBtnActive: { backgroundColor: '#f97316', borderColor: '#f97316' },
+  chipBtnText: { color: '#e2e8f0', fontSize: 11, fontWeight: '600' },
 });
 
 export default AdminDashboardScreen;
